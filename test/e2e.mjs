@@ -527,6 +527,50 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('POST', '/admin/users/assign-plan', { email: 'assign@test.com', plan_id: 'club_annual' }, AS); ok('only admin can assign', r.s === 403, r);
   r = await call('POST', '/club/officers', { email: 'assign@test.com' }, CLB); ok('cannot take someone with their own club plan', r.s === 409 && r.j.error === 'has_club_plan', r);
   r = await call('POST', '/admin/users', { first_name: 'New', last_name: 'Officer', email: 'newclub@test.com', plan_id: 'club_monthly' }, AD); const nu = await db.query("select plan_id,sub_status from users where email='newclub@test.com'"); ok('admin can create an account on a club plan', r.s === 200 && nu.rows[0].plan_id === 'club_monthly', nu.rows[0]);
+
+  // bylaws, rules, reminders, fines and officer votes
+  const olid = await uid('later@test.com'); const wait = ms => new Promise(rs => setTimeout(rs, ms));
+  const bf = () => { const f = new FormData(); f.append('file', new Blob([Buffer.from('/9j/4AAQSkZJRg==', 'base64')], { type: 'image/jpeg' }), 'bylaws.jpg'); return f; };
+  r = await call('POST', '/club/bylaws', bf(), O2); ok('officer cannot upload bylaws', r.s === 403, r);
+  r = await call('POST', '/club/bylaws', bf(), CLB); ok('owner uploads bylaws and rules are read', r.s === 200 && r.j.read && r.j.rules.min_age === 4.5 && r.j.rules.min_points === 8 && r.j.rules.fine_dollars === 50 && r.j.rules.score_deadline_days === 14, r.j);
+  r = await call('GET', '/club/policy', null, O2); ok('officer can read rules, they await confirmation', r.s === 200 && r.j.confirmed === false && r.j.bylaws.length === 1 && r.j.role === 'officer', r.j);
+  r = await call('POST', '/club/evaluate', {}, CLB); ok('rules must be confirmed before checking deer', r.s === 400 && r.j.error === 'rules_not_confirmed', r);
+  r = await call('PUT', '/club/policy', { confirmed: true, approvers: [clid, olid], approvals_needed: 2 }, O2); ok('officer cannot change rules', r.s === 403, r);
+  r = await call('PUT', '/club/policy', { confirmed: true, approvers: [clid, olid, '00000000-0000-0000-0000-000000000000'], approvals_needed: 2, rules: { min_age: 4.5, min_points: 8, min_net: 130, score_deadline_days: 14, notice_days: 3, fine_dollars: 50, fine_text: '$50 per buck' } }, CLB); ok('owner confirms rules and picks approvers', r.s === 200, r);
+  r = await call('GET', '/club/policy', null, CLB); ok('approvers saved (stranger dropped)', r.j.confirmed && r.j.approvers.length === 2 && r.j.effective_needed === 2, r.j);
+  const mailsBefore = (await db.query("select count(*)::int n from email_log where kind='club_fine'")).rows[0].n;
+  r = await call('PUT', '/bucks/' + D2, { name: 'Ray Buck', member_id: M2, points: 6, known_score: 120, hunted_on: '2026-11-09' }, CLB); await wait(1500);
+  r = await call('GET', '/club/fines', null, CLB); const f1 = r.j.fines.find(f => f.deer === 'Ray Buck'); ok('rule-breaking buck becomes a pending fine proposal', f1 && f1.status === 'pending' && f1.amount_cents === 5000 && f1.violations.length >= 2 && f1.needed === 2 && f1.approvers.length === 2, r.j);
+  ok('approvers were emailed for a vote', (await db.query("select 1 from email_log where kind='club_vote' and to_addr='later@test.com'")).rowCount >= 1);
+  ok('member NOT told before approval', (await db.query("select count(*)::int n from email_log where kind='club_fine'")).rows[0].n === mailsBefore);
+  r = await call('POST', '/club/fines/' + f1.id + '/vote', { vote: 'approve' }, CLB); ok('first approve keeps it pending', r.j.status === 'pending', r);
+  r = await call('POST', '/club/fines/' + f1.id + '/vote', { vote: 'reject', note: 'He was scored on time' }, O2); ok('a reject makes approval impossible, fine rejected', r.j.status === 'rejected', r);
+  r = await call('POST', '/club/fines/' + f1.id + '/vote', { vote: 'approve' }, O2); ok('closed vote refused', r.s === 409, r);
+  ok('member still not told after rejection', (await db.query("select count(*)::int n from email_log where kind='club_fine'")).rows[0].n === mailsBefore);
+  r = await call('PUT', '/bucks/' + D3, { name: 'Other Buck', member_id: M2, points: 5, known_score: 100, hunted_on: '2026-11-10' }, CLB); await wait(1500);
+  r = await call('GET', '/club/fines', null, O2); const f2 = r.j.fines.find(f => f.deer === 'Other Buck'); ok('second fine visible to officer who can vote', f2 && f2.can_vote && f2.status === 'pending', r.j);
+  r = await call('POST', '/club/fines/' + f2.id + '/vote', { vote: 'approve' }, O2); r = await call('POST', '/club/fines/' + f2.id + '/vote', { vote: 'approve' }, CLB); ok('enough approvals approve the fine', r.j.status === 'approved', r);
+  ok('only now is the member emailed', (await db.query("select count(*)::int n from email_log where kind='club_fine' and to_addr='ray@x.com'")).rows[0].n === 1);
+  r = await call('POST', '/club/fines/' + f2.id + '/waive', {}, O2); ok('officer cannot waive', r.s === 403, r); r = await call('POST', '/club/fines/' + f2.id + '/waive', {}, CLB); ok('president can waive', r.s === 200, r);
+  // per-fine approvers chosen by the president
+  r = await call('PUT', '/bucks/' + D4, { name: 'Officer Buck', member_id: M2, points: 4, known_score: 90, hunted_on: '2026-11-11' }, CLB); await wait(1500); r = await call('GET', '/club/fines', null, CLB); const f3 = r.j.fines.find(f => f.deer === 'Officer Buck'); ok('third fine pending', !!f3 && f3.status === 'pending', r.j);
+  r = await call('PUT', '/club/fines/' + f3.id + '/approvers', { approvers: [olid], needed: 1 }, CLB); r = await call('GET', '/club/fines', null, CLB); const f3b = r.j.fines.find(x => x.id === f3.id); ok('president picks who approves this fine', f3b.approvers.length === 1 && f3b.approvers[0] === olid && f3b.custom_approvers, f3b);
+  r = await call('POST', '/club/fines/' + f3.id + '/vote', { vote: 'approve' }, CLB); ok('owner not chosen so cannot vote on it', r.s === 403 && r.j.error === 'not_an_approver', r);
+  // scoring reminders
+  const d12 = new Date(Date.now() - 12 * 864e5).toISOString().slice(0, 10); r = await call('POST', '/bucks', { name: 'Late Buck', member_id: M2, hunted_on: d12 }, CLB); const D5 = r.j.id;
+  r = await call('POST', '/club/reminders/run', {}, CLB); ok('reminder sent before the scoring deadline', r.s === 200 && r.j.sent >= 1 && (await db.query("select 1 from email_log where kind='club_notice' and to_addr='ray@x.com'")).rowCount >= 1, r.j);
+  r = await call('POST', '/club/reminders/run', {}, CLB); ok('reminders are sent only once', r.j.sent === 0, r.j);
+  // admin changes membership type
+  r = await signup('promo@test.com'); const PR = r.j.token; await verify('promo@test.com'); const prid = await uid('promo@test.com');
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'admin', plan_id: 'club_monthly' }, AD); ok('admin promotes a user to admin on a club plan', r.s === 200, r);
+  r = await call('GET', '/me', null, PR); ok('promoted user is admin and club owner', r.j.role === 'admin' && r.j.plan_kind === 'club', r.j);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'user', plan_id: 'monthly' }, AD); r = await call('GET', '/me', null, PR); ok('demoted to hunter on Pro', r.j.role === 'user' && r.j.plan_kind === 'personal' && r.j.plan_id === 'monthly', r.j);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'biologist' }, AD); ok('can make biologist', r.s === 200, r);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'root' }, AD); ok('bad role refused', r.s === 400, r);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { plan_id: 'nope' }, AD); ok('bad plan refused', r.s === 400, r);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'admin' }, PL); ok('non-admin cannot change membership', r.s === 403, r);
+  const adminId = await uid('admin@test.com'); r = await call('PUT', '/admin/users/' + adminId + '/membership', { role: 'user' }, AD); ok('admin cannot demote self', r.s === 400 && r.j.error === 'cannot_demote_self', r);
+  r = await call('PUT', '/admin/users/' + prid + '/membership', { plan_id: 'trial' }, AD); r = await call('GET', '/me', null, PR); ok('can reset to free trial', r.j.plan_id === 'trial' && r.j.sub_status === 'none', r.j);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
 hs.close();
