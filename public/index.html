@@ -17,6 +17,7 @@ h1{font:italic 700 32px/1.15 Georgia,serif;margin:8px 0}.lead{font-size:17px;col
 button,.btn{font:inherit;-webkit-appearance:none;appearance:none;cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:12px 16px;background:var(--acc);color:#fff;font-weight:600;display:block;width:100%;text-align:center;text-decoration:none}
 .alt{background:var(--accb);color:var(--acc)}.sm{display:inline-block;width:auto;min-height:36px;padding:7px 12px;font-size:14px}.danger{background:transparent;color:var(--bad)}.link{background:none;color:var(--acc);width:auto;min-height:0;padding:4px;display:inline;text-decoration:underline;font-weight:500}
 button:disabled{opacity:.45;cursor:default}
+.pwx{position:relative;display:block}.pwx input{padding-right:48px}.pwx button.eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:40px;min-height:0;padding:0;background:none;border:0;color:var(--mut,#667);font-size:18px;line-height:1;cursor:pointer;margin:0}
 input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);-webkit-appearance:none;appearance:none}
 input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acc);-webkit-appearance:auto;appearance:auto;flex:none}
 label.l{display:block;margin:10px 0 4px;color:var(--mut);font-size:14px}label.ck{display:flex;gap:8px;align-items:center;margin:8px 0}
@@ -735,4 +736,7 @@ async function boot(){if(location.pathname.startsWith('/c/'))return capturePage(
  if(q.get('paid')==='0')history.replaceState(null,'','/');
  S.hist=[];S.view=S.me?(S.me.stage==='pay'?'pay':'home'):(q.get('verified')==='1'?'login':q.get('start')==='signup'?'signup':'splash');draw()}
 boot();
+// show/hide eye on every password box, including ones drawn later
+(function(){const mk=i=>{if(i.dataset.eye||!i.parentNode)return;i.dataset.eye='1';const w=document.createElement('span');w.className='pwx';i.parentNode.insertBefore(w,i);w.appendChild(i);const b=document.createElement('button');b.type='button';b.className='eye';b.setAttribute('aria-label','Show password');b.setAttribute('aria-pressed','false');b.tabIndex=0;b.textContent='👁';b.onclick=e=>{e.preventDefault();const s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'🙈':'👁';b.setAttribute('aria-label',s?'Hide password':'Show password');b.setAttribute('aria-pressed',String(s))};w.appendChild(b)};
+const scan=()=>document.querySelectorAll('input[type=password]').forEach(mk);new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});scan()})();
 </script></body></html>
