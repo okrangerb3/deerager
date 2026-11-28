@@ -100,3 +100,8 @@ If a deer has a known Boone & Crockett net score (the optional "Known score" fie
 
 ### Learning from graded deer
 Deer with a known age (the "Age you believe he is" field, an admin grade, or a biologist age) feed Admin > Calibration. Each deer counts once (its latest jaw reading). For every region set to Auto, once 3 worn-tooth deer are graded, the shift becomes the average gap between the true age and the AI's own wear reading before any curve (rounded to 0.25), and all saved reports are re-scored. Saving a region by hand switches it to Manual; "Learn from graded deer" switches it back. A global switch turns learning off. The tab also lists every graded deer and the average antler score by true age.
+
+## Club plan, plan limits and duplicate jaws
+- Plans have a type (personal or club) and caps: scans per calendar month and saved deer (0 = unlimited). Edit them in Admin → Plans. Seeded starters: Pro 30 scans/month and 15 deer; Club Monthly $39.99 and Club Annual $399.99, unlimited.
+- A club officer keeps a roster (Club tab), assigns each deer to the member who shot it, sees per-member ages and scores, and exports a CSV.
+- Each jaw photo gets a 64-bit difference hash. Photos within 8 bits are flagged on the deer's page and in the Club tab as possible duplicates (other year or another member). "Not a duplicate" dismisses a pair. Only the same or near-identical shot matches, not a different angle of the same jaw.

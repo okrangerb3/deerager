@@ -458,5 +458,45 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('PUT', '/admin/seo', { settings: { index: false } }, AD); x = await txt('/robots.txt'); const h2 = await txt('/'); ok('indexing off blocks robots, meta and headers', /Disallow: \/\n/.test(x.t) && !/Allow: \//.test(x.t) && h2.h.get('x-robots-tag') === 'noindex' && /noindex,nofollow/.test(h2.t));
   r = await call('PUT', '/admin/seo', { settings: { index: true }, pages: { '/pricing': { noindex: false } } }, AD); x = await txt('/'); ok('indexing back on', /index,follow/.test(x.t));
   await db.query("delete from settings where key='seo'"); }
+
+// --- club plan, plan limits, duplicate jaws
+{ const jpegjs = (await import('/home/claude/repo/node_modules/jpeg-js/index.js')).default;
+  const mk = (seed, w = 64, h = 64) => { const d = Buffer.alloc(w * h * 4); let s = seed; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const v = ((x * 3 + y * 5 + seed) % 97) * 2 + (s % 8) + (x > 30 ? 40 : 0) * (seed % 3); const o = (y * w + x) * 4; d[o] = d[o + 1] = d[o + 2] = v & 255; d[o + 3] = 255; } return Buffer.from(jpegjs.encode({ data: d, width: w, height: h }, 80).data); };
+  const jf = (buf, buck) => { const f = new FormData(); f.append('mode', 'jaw'); if (buck) f.append('buck_id', buck); f.append('photos', new Blob([buf], { type: 'image/jpeg' }), 'j.jpg'); return f; };
+  // personal user: club endpoints refused
+  r = await signup('plain@test.com'); const PL = r.j.token; await verify('plain@test.com'); const plid = await uid('plain@test.com'); await db.query("update users set sub_status='active',plan_id='monthly' where id=$1", [plid]);
+  r = await call('GET', '/club', null, PL); ok('personal plan cannot open club', r.s === 403 && r.j.error === 'club_plan_required', r);
+  r = await call('GET', '/me', null, PL); ok('me shows personal kind', r.j.plan_kind === 'personal', r.j);
+  r = await call('GET', '/plans'); const cp = (r.j.plans || r.j).filter(p => p.kind === 'club'); ok('club plans listed with unlimited caps', cp.length >= 2 && cp.every(p => !p.max_scans && !p.max_deer), cp);
+  // limits
+  await db.query("update plans set max_scans=2,max_deer=2 where id='monthly'");
+  r = await call('POST', '/bucks', { name: 'L1' }, PL); ok('deer 1 ok', r.s === 200 || r.s === 201, r); r = await call('POST', '/bucks', { name: 'L2' }, PL); const L2 = r.j.id; r = await call('POST', '/bucks', { name: 'L3' }, PL); ok('deer cap enforced', r.s === 403 && r.j.error === 'deer_limit', r);
+  r = await call('POST', '/scans', scanForm('jaw', L2), PL); ok('scan 1 ok', r.s === 200, r); r = await call('POST', '/scans', scanForm('jaw', L2), PL); ok('scan 2 ok', r.s === 200, r); r = await call('POST', '/scans', scanForm('jaw', L2), PL); ok('scan cap enforced', r.s === 403 && r.j.error === 'scan_limit', r);
+  r = await call('GET', '/me', null, PL); ok('me reports limits', r.j.limits && r.j.limits.max_scans === 2 && r.j.limits.scans_month >= 2 && r.j.limits.deer === 2, r.j.limits);
+  await db.query("update plans set max_scans=0,max_deer=0 where id='monthly'"); r = await call('POST', '/bucks', { name: 'L3' }, PL); ok('zero means unlimited', r.s === 200 || r.s === 201, r);
+  await db.query("update plans set max_scans=30,max_deer=15 where id='monthly'");
+  // admin edits plan limits
+  r = await call('GET', '/admin/plans', null, AD); const mp = (r.j.plans || r.j).find(p => p.id === 'monthly'); ok('admin sees limits', mp && mp.max_scans === 30, mp);
+  // club
+  r = await signup('club@test.com'); const CLB = r.j.token; await verify('club@test.com'); const clid = await uid('club@test.com'); await db.query("update users set sub_status='active',plan_id='club_monthly' where id=$1", [clid]);
+  r = await call('GET', '/me', null, CLB); ok('club kind on me', r.j.plan_kind === 'club' && r.j.limits.max_scans === 0, r.j);
+  r = await call('PUT', '/club', { name: 'Pineywoods Hunt Club' }, CLB); ok('club name saved', r.s === 200, r);
+  r = await call('POST', '/club/members', { name: 'Dale' }, CLB); const M1 = r.j.id; r = await call('POST', '/club/members', { name: 'Ray', email: 'ray@x.com' }, CLB); const M2 = r.j.id; ok('members added', !!M1 && !!M2, r);
+  r = await call('POST', '/bucks', { name: 'Dale Buck', member_id: M1, hunted_on: '2025-11-02' }, CLB); const D1 = r.j.id;
+  r = await call('POST', '/bucks', { name: 'Ray Buck', member_id: M2, hunted_on: '2026-11-09' }, CLB); const D2 = r.j.id;
+  r = await call('POST', '/bucks', { name: 'Other Buck', hunted_on: '2026-11-10' }, CLB); const D3 = r.j.id;
+  const same = mk(7), diff = mk(11);
+  r = await call('POST', '/scans', jf(same, D1), CLB); ok('club scan 1', r.s === 200, r); r = await call('POST', '/scans', jf(diff, D3), CLB); ok('club scan 3', r.s === 200, r);
+  r = await call('GET', '/bucks/' + D2 + '/duplicates', null, CLB); ok('no duplicate yet', r.j.duplicates.length === 0, r.j);
+  r = await call('POST', '/scans', jf(same, D2), CLB); ok('club scan 2 (same jaw, other member)', r.s === 200, r);
+  r = await call('GET', '/bucks/' + D2 + '/duplicates', null, CLB); ok('same jaw flagged across members and years', r.j.duplicates.length === 1 && r.j.duplicates[0].buck_id === D1 && r.j.duplicates[0].member === 'Dale', r.j);
+  r = await call('GET', '/bucks/' + D3 + '/duplicates', null, CLB); ok('different jaw not flagged', r.j.duplicates.length === 0, r.j);
+  r = await call('GET', '/club', null, CLB); ok('club summary lists members, totals and duplicates', r.j.name === 'Pineywoods Hunt Club' && r.j.members.length === 2 && r.j.totals.deer === 3 && r.j.unassigned.length === 1 && r.j.duplicates.length === 1, r.j);
+  r = await call('GET', '/bucks/' + D2 + '/duplicates', null, PL); ok('other users cannot read it', r.s === 404, r);
+  r = await call('POST', '/bucks/' + D2 + '/duplicates/dismiss', { other_id: D1 }, CLB); ok('dismiss ok', r.s === 200, r); r = await call('GET', '/bucks/' + D2 + '/duplicates', null, CLB); ok('dismissed pair gone', r.j.duplicates.length === 0, r.j);
+  const csv = await fetch(BASE + '/api/club/export.csv', { headers: { authorization: 'Bearer ' + CLB } }); const ct = await csv.text(); ok('csv export', csv.status === 200 && /Dale Buck/.test(ct) && /Dale/.test(ct), ct.slice(0, 120));
+  r = await call('DELETE', '/club/members/' + M1, null, CLB); r = await call('GET', '/club', null, CLB); ok('removed member leaves deer unassigned', r.j.members.length === 1 && r.j.unassigned.length === 2, r.j);
+  r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
+}
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
