@@ -573,6 +573,13 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('PUT', '/admin/users/' + prid + '/membership', { plan_id: 'trial' }, AD); r = await call('GET', '/me', null, PR); ok('can reset to free trial', r.j.plan_id === 'trial' && r.j.sub_status === 'none', r.j);
   r = await call('GET', '/admin/feedback', null, AD); ok('admin feedback lists graded deer, regions and flags', r.s === 200 && Array.isArray(r.j.flags) && Array.isArray(r.j.graded) && r.j.regions.length >= 1 && r.j.graded.every(g => 'buck_id' in g && 'shown' in g), r.j);
   r = await call('GET', '/admin/feedback', null, PL); ok('feedback is admin only', r.s === 403, r);
+  r = await signup('cadm@test.com'); const CA = r.j.token; await verify('cadm@test.com'); const caid = await uid('cadm@test.com');
+  r = await call('PUT', '/admin/users/' + caid + '/membership', { role: 'club_admin' }, AD); r = await call('GET', '/me', null, CA); ok('club admin role gives a club plan', r.j.role === 'club_admin' && r.j.plan_kind === 'club' && r.j.club_role === 'owner', r.j);
+  r = await signup('cof@test.com'); const CO = r.j.token; await verify('cof@test.com'); const coid = await uid('cof@test.com');
+  r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: 'cadm@test.com' }, AD); r = await call('GET', '/me', null, CO); ok('admin links an officer to a club admin', r.j.club_role === 'officer' && r.j.plan_kind === 'club', r.j);
+  r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: 'plain@test.com' }, AD); ok('target must be on a club plan', r.s === 409, r);
+  r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: '' }, AD); r = await call('GET', '/me', null, CO); ok('admin unlinks the officer', r.j.club_role == null, r.j);
+  r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: 'cadm@test.com' }, PL); ok('only admin may link officers', r.s === 403, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
 hs.close();
