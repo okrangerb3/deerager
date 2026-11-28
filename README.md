@@ -118,3 +118,8 @@ Deer with a known age (the "Age you believe he is" field, an admin grade, or a b
 ## Admin feedback and membership
 - Admin → Feedback lists every deer with a known age next to the AI's age, by region, flags regions whose curve looks off (and emails admins when that changes), and sets a region's shift in one tap.
 - Admin → Users → a person → Membership changes their role (hunter, biologist, admin) and plan (trial, free, Pro, club) with no Stripe charge.
+
+## Biologist prices and photo requests
+- Each biologist sets their own price per question and per jawbone (Biologist panel → Prices & payouts, $5 to $500). They keep the payout share set in Admin → Consults; the page shows what they earn at each price. Bank details are entered on Stripe's own page (Get paid), and earnings show on the same tab and on Earnings.
+- Hunters choose a biologist and see that price before paying; a request goes to the chosen biologist's queue only.
+- When a biologist needs more, they tick the exact photos wanted (left side, right side, top, close-ups, whole deer, scale, better light) and/or type a note. The hunter gets an email and an Add button for each angle on the deer's page.

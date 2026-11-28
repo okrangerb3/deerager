@@ -15,7 +15,7 @@ const T = await tok('bio@test.com', 'correct-horse-9'), H = await tok('admin@tes
   await p.goto(BASE); await p.evaluate(t => localStorage.setItem('t', t), T); await p.reload(); await p.waitForSelector('nav');
   ok('biologist has the Biologist nav item', await p.locator('nav >> text=Biologist').count() === 1);
   await p.click('nav >> text=Biologist'); await p.waitForTimeout(800);
-  for (const tab of ['My consults', 'Earnings', 'Payout setup']) { await p.click(`.tabs >> text=${tab}`); await p.waitForTimeout(600); ok('tab ' + tab + ' renders', !(await p.textContent('#bio')).includes('Loading')); }
+  for (const tab of ['My consults', 'Earnings', 'Prices & payouts']) { await p.click(`.tabs >> text=${tab}`); await p.waitForTimeout(600); ok('tab ' + tab + ' renders', !(await p.textContent('#bio')).includes('Loading')); }
   await p.click('.tabs >> text=Earnings'); await p.waitForTimeout(500); ok('earnings shows totals', /Total earned/.test(await p.textContent('#bio'))); }
 
 // the tap-to-pick aging form

@@ -580,6 +580,28 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: 'plain@test.com' }, AD); ok('target must be on a club plan', r.s === 409, r);
   r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: '' }, AD); r = await call('GET', '/me', null, CO); ok('admin unlinks the officer', r.j.club_role == null, r.j);
   r = await call('POST', '/admin/users/' + coid + '/club-officer', { owner_email: 'cadm@test.com' }, PL); ok('only admin may link officers', r.s === 403, r);
+  // biologist-chosen prices and requested biologists
+  r = await call('POST', '/admin/users', { first_name: 'Ann', last_name: 'Biol', email: 'bio-a@test.com', password: 'correct-horse-9', role: 'biologist', title: 'State biologist' }, AD); r = await call('POST', '/admin/users', { first_name: 'Bob', last_name: 'Wild', email: 'bio-b@test.com', password: 'correct-horse-9', role: 'biologist' }, AD);
+  r = await call('POST', '/login', { email: 'bio-a@test.com', password: 'correct-horse-9' }); const BA = r.j.token; r = await call('POST', '/login', { email: 'bio-b@test.com', password: 'correct-horse-9' }); const BB = r.j.token; const baid = await uid('bio-a@test.com'), bbid = await uid('bio-b@test.com');
+  r = await call('GET', '/bio/pricing', null, BA); ok('biologist starts on the house prices', r.s === 200 && r.j.consult_cents === null && r.j.default_age_cents > 0 && r.j.payout_pct > 0, r.j);
+  r = await call('PUT', '/bio/pricing', { consult_cents: 2000, age_cents: 4500 }, BA); ok('biologist sets own prices', r.s === 200, r);
+  r = await call('PUT', '/bio/pricing', { consult_cents: 100, age_cents: 4500 }, BA); ok('price below $5 refused', r.s === 400 && r.j.error === 'invalid_price', r);
+  r = await call('PUT', '/bio/pricing', { consult_cents: 2000, age_cents: 9999999 }, BA); ok('absurd price refused', r.s === 400, r);
+  r = await call('GET', '/bio/pricing', null, BA); ok('prices saved', r.j.consult_cents === 2000 && r.j.age_cents === 4500, r.j);
+  r = await call('PUT', '/bio/pricing', { consult_cents: 2000, age_cents: 4500 }, CLB); ok('hunter cannot set biologist prices', r.s === 403, r);
+  r = await call('GET', '/consult/info', null, CLB); const ia = r.j.biologists.find(b => b.id === baid), ib = r.j.biologists.find(b => b.id === bbid); ok('hunter sees each biologist with their own price', ia && ia.age_price_cents === 4500 && ia.consult_price_cents === 2000 && ia.title === 'State biologist' && ib && ib.age_price_cents === r.j.age_price_cents, r.j.biologists);
+  const cbk = D2; await db.query("insert into consults(buck_id,hunter_id,question,price_cents,payout_pct,payout_cents,kind,status,paid_at,requested_bio) values($1,$2,'',4500,70,3150,'age','open',now(),$3)", [cbk, clid, baid]);
+  r = await call('GET', '/bio/queue', null, BA); ok('requested biologist sees it', r.j.items.some(x => x.payout_cents === 3150), r.j);
+  r = await call('GET', '/bio/queue', null, BB); ok('other biologists do not see it', !r.j.items.some(x => x.payout_cents === 3150), r.j);
+  const cid = (await db.query("select id from consults where requested_bio=$1", [baid])).rows[0].id; r = await call('POST', '/bio/consults/' + cid + '/claim', null, BB); ok('other biologist cannot claim it', r.s === 409, r);
+  r = await call('POST', '/bio/consults/' + cid + '/claim', null, BA); ok('requested biologist can claim it', r.s === 200, r);
+  // biologist asks for specific photo angles
+  r = await call('POST', '/bio/consults/' + cid + '/need-info', { text: '', angles: [] }, BA); ok('empty request refused', r.s === 400, r);
+  r = await call('POST', '/bio/consults/' + cid + '/need-info', { angles: ['left_side', 'top', 'bogus'], text: 'The back molars are in shadow' }, BA); ok('biologist asks for specific angles', r.s === 200, r);
+  r = await call('GET', '/bucks/' + D2 + '/consults', null, CLB); const nc = r.j.find(x => x.status === 'needs_info'); ok('hunter sees the requested angles and note', nc && nc.need_angles.length === 2 && nc.need_angles.includes('left_side') && /shadow/.test(nc.need_info), r.j);
+  r = await call('POST', '/consults/' + cid + '/reply', { text: 'Added them' }, CLB); ok('hunter replies and it goes back to the biologist', r.s === 200, r);
+  r = await call('POST', '/bio/consults/' + cid + '/need-info', { angles: ['close_molars'] }, BA); ok('angle-only request works', r.s === 200, r);
+  r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
 hs.close();
