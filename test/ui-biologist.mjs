@@ -53,7 +53,8 @@ const T = await tok('bio@test.com', 'correct-horse-9'), H = await tok('admin@tes
   await p.click('#bdgo'); ok('asks to name a new deer', /Name the deer/.test(await p.textContent('#bde')));
   await p.fill('#bdname', 'Report Buck'); await p.click('#bdgo'); await p.waitForTimeout(1500);
   const bk = (await db.query("select b.id from bucks b join scans s on s.buck_id=b.id where s.id=$1 and b.name='Report Buck'", [sid])).rows; ok('new deer created and scan attached', bk.length === 1);
-  ok('payment failure shows a friendly message, dialog stays', /payment|snag|try again/i.test(await p.textContent('#bde')), await p.textContent('#bde'));
+  await p.waitForTimeout(800); const fc = (await db.query("select c.free,c.price_cents from consults c join bucks b on b.id=c.buck_id where b.name='Report Buck'")).rows; ok('admin request goes through with no charge and is marked free', fc.length === 1 && fc[0].free === true && fc[0].price_cents === 0, fc); ok('dialog closed', await p.locator('#bdgo').count() === 0);
+  await db.query("delete from consults where buck_id in (select id from bucks where name='Report Buck')");
   await db.query('delete from scans where id=$1', [sid]); await db.query("delete from bucks where name='Report Buck'"); }
 
 // report knows which deer it belongs to

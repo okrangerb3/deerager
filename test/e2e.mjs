@@ -610,6 +610,15 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('GET', '/admin/biologists/' + baid, null, AD); ok('admin sees how to pay them', r.s === 200 && r.j.biologist?.payout_note === 'Zelle 555-0100' || r.j.payout_note === 'Zelle 555-0100' || JSON.stringify(r.j).includes('Zelle 555-0100'), r.s);
   r = await call('GET', '/me', null, BB); ok('biologist /me carries a work count', r.j.bio_work && typeof r.j.bio_work.new === 'number', r.j.bio_work);
   r = await call('GET', '/me', null, BA); ok('requested biologist counts the request as active work', r.j.bio_work.active + r.j.bio_work.waiting >= 1, r.j.bio_work);
+  // admins send biologist requests with no charge
+  r = await call('POST', '/bucks', { name: 'Admin Free Deer' }, AD); const AFD = r.j.id; r = await call('POST', '/scans', scanForm('jaw', AFD), AD);
+  r = await call('POST', '/bucks/' + AFD + '/consult', { kind: 'age', biologist_id: baid }, AD); ok('admin request skips payment', r.s === 200 && r.j.free === true, r);
+  r = await call('GET', '/bio/queue', null, BA); const fr = r.j.items.find(x => x.name === 'Admin Free Deer'); ok('free request is in the biologist queue at $0', fr && fr.price_cents === 0 && fr.payout_cents === 0, r.j.items);
+  ok('free request is marked as a freebie', fr && fr.free === true, fr);
+  r = await call('GET', '/bio/mine', null, BA); r = await call('POST', '/bio/consults/' + fr.id + '/claim', null, BA); r = await call('GET', '/bio/mine', null, BA); ok('freebie shows in the biologist log', r.j.some(x => x.id === fr.id && x.free === true), r.j);
+  r = await call('GET', '/admin/consults', null, AD); ok('admin consult list marks the freebie', JSON.stringify(r.j).includes('"free":true'), r.s);
+  r = await call('POST', '/bio/consults/' + fr.id + '/waive', {}, BA); ok('nothing to waive on a free request', r.s === 409 && r.j.error === 'no_charge', r);
+  r = await call('POST', '/bucks/' + AFD + '/consult', { kind: 'age', biologist_id: baid }, AD); ok('still one active request per kind', r.s === 409, r);
   r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
