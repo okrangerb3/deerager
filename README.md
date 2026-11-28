@@ -105,3 +105,8 @@ Deer with a known age (the "Age you believe he is" field, an admin grade, or a b
 - Plans have a type (personal or club) and caps: scans per calendar month and saved deer (0 = unlimited). Edit them in Admin → Plans. Seeded starters: Pro 30 scans/month and 15 deer; Club Monthly $39.99 and Club Annual $399.99, unlimited.
 - A club officer keeps a roster (Club tab), assigns each deer to the member who shot it, sees per-member ages and scores, and exports a CSV.
 - Each jaw photo gets a 64-bit difference hash. Photos within 8 bits are flagged on the deer's page and in the Club tab as possible duplicates (other year or another member). "Not a duplicate" dismisses a pair. Only the same or near-identical shot matches, not a different angle of the same jaw.
+
+## Club officers
+- Club plans include 5 officer logins besides the owner (Admin → Plans → Officer logins). The owner invites by email in the Club tab. Existing verified accounts link at once; new people sign up with that email and confirm it, and the club appears automatically.
+- Officers see and manage every club deer and scan under the club's plan; only the owner can invite, remove officers or rename the club. Officers keep their own account, password and profile.
+- Admin → Users → "Assign a plan by email" gives any existing account a plan (e.g. a club plan) with no Stripe charge.

@@ -1,5 +1,5 @@
 // End-to-end API test. Needs Postgres (DATABASE_URL), `node test/fake-s3.js`, and the app running with MOCK_MODELS=1 on BASE.
-let uid2;
+let uid2, r2;
 import pg from 'pg'; import crypto from 'crypto'; import Stripe from 'stripe';
 const BASE = process.env.BASE || 'http://localhost:3000', db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
 const sha = s => crypto.createHash('sha256').update(s).digest('hex'), stripe = new Stripe('sk_test_x'), WH = 'whsec_testsecret123';
@@ -496,6 +496,37 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('POST', '/bucks/' + D2 + '/duplicates/dismiss', { other_id: D1 }, CLB); ok('dismiss ok', r.s === 200, r); r = await call('GET', '/bucks/' + D2 + '/duplicates', null, CLB); ok('dismissed pair gone', r.j.duplicates.length === 0, r.j);
   const csv = await fetch(BASE + '/api/club/export.csv', { headers: { authorization: 'Bearer ' + CLB } }); const ct = await csv.text(); ok('csv export', csv.status === 200 && /Dale Buck/.test(ct) && /Dale/.test(ct), ct.slice(0, 120));
   r = await call('DELETE', '/club/members/' + M1, null, CLB); r = await call('GET', '/club', null, CLB); ok('removed member leaves deer unassigned', r.j.members.length === 1 && r.j.unassigned.length === 2, r.j);
+
+  // officers: up to 5 extra logins share the club's deer
+  r = await signup('off1@test.com'); const O1 = r.j.token; await verify('off1@test.com');
+  r = await call('POST', '/club/officers', { email: 'off1@test.com' }, CLB); ok('invite existing account links at once', r.s === 200 && r.j.linked === true, r);
+  r = await call('GET', '/me', null, O1); ok('officer sees club plan and role', r.j.plan_kind === 'club' && r.j.club_role === 'officer' && r.j.club_name === 'Pineywoods Hunt Club' && r.j.can_scan === true, r.j);
+  r = await call('GET', '/bucks', null, O1); ok('officer sees all club deer', r.j.length === 3 && r.j.some(b => b.name === 'Ray Buck'), r.j.length);
+  r = await call('GET', '/club', null, O1); ok('officer sees roster, officers and role', r.s === 200 && r.j.role === 'officer' && r.j.members.length === 1 && r.j.officers.length === 1, r.j);
+  r = await call('POST', '/bucks', { name: 'Officer Buck', member_id: M2 }, O1); const D4 = r.j.id; r = await call('GET', '/bucks', null, CLB); ok('owner sees deer the officer added', r.j.some(b => b.name === 'Officer Buck'), r.j.length);
+  r = await call('POST', '/scans', scanForm('jaw', D4), O1); ok('officer can age a deer', r.s === 200, r);
+  r = await call('POST', '/club/officers', { email: 'x@y.com' }, O1); ok('officer cannot invite', r.s === 403 && r.j.error === 'owner_only', r);
+  r = await call('PUT', '/club', { name: 'Hijack' }, O1); ok('officer cannot rename club', r.s === 403, r);
+  r = await call('PATCH', '/me', { first_name: 'Olly', last_name: 'Officer', address: '2 Deer Rd', city: 'Tyler', state: 'tx', zip: '75701', phone: '(903) 555-0100' }, O1); r = await call('GET', '/me', null, CLB); ok('officer edits only their own profile', r.j.first_name === 'Brent', r.j.first_name);
+  r = await call('POST', '/club/officers', { email: 'off1@test.com' }, CLB); ok('duplicate invite refused', r.s === 409, r);
+  r = await call('POST', '/club/officers', { email: 'club@test.com' }, CLB); ok('cannot invite self', r.s === 400, r);
+  r = await call('POST', '/club/officers', { email: 'later@test.com' }, CLB); ok('invite for someone without an account', r.s === 200 && r.j.linked === false, r);
+  r = await signup('later@test.com'); const O2 = r.j.token; r = await call('GET', '/me', null, O2); ok('unverified invitee not linked yet', r.j.club_role == null, r.j);
+  await verify('later@test.com'); r = await call('GET', '/me', null, O2); ok('after confirming email the club appears', r.j.club_role === 'officer' && r.j.plan_kind === 'club', r.j);
+  for (const n of [3, 4, 5]) { r = await call('POST', '/club/officers', { email: `off${n}@test.com` }, CLB); ok('invite ' + n, r.s === 200, r); }
+  r = await call('POST', '/club/officers', { email: 'off6@test.com' }, CLB); ok('sixth officer refused (5 seats)', r.s === 403 && r.j.error === 'officer_limit', r);
+  r = await call('GET', '/club', null, CLB); ok('owner sees 5 officers and seat count', r.j.officers.length === 5 && r.j.seats.max === 5 && r.j.seats.used === 5, r.j.seats);
+  const oid = r.j.officers.find(o => o.email === 'off1@test.com').id; r = await call('DELETE', '/club/officers/' + oid, null, CLB); ok('owner removes officer', r.s === 200, r);
+  r = await call('GET', '/me', null, O1); r2 = await call('GET', '/bucks', null, O1); ok('removed officer loses club access', r.j.plan_kind === 'personal' && r.j.club_role == null && (r2.s === 403 || r2.j.length === 0), { k: r.j.plan_kind, s: r2.s });
+  // admin assigns a plan by email
+  r = await signup('assign@test.com'); const AS = r.j.token; await verify('assign@test.com');
+  r = await call('POST', '/admin/users/assign-plan', { email: 'assign@test.com', plan_id: 'club_annual' }, AD); ok('admin assigns club plan by email', r.s === 200, r);
+  r = await call('GET', '/me', null, AS); ok('assigned user is a club owner', r.j.plan_kind === 'club' && r.j.club_role === 'owner' && r.j.can_scan === true, r.j);
+  r = await call('POST', '/admin/users/assign-plan', { email: 'nobody@test.com', plan_id: 'club_annual' }, AD); ok('unknown email 404', r.s === 404, r);
+  r = await call('POST', '/admin/users/assign-plan', { email: 'assign@test.com', plan_id: 'nope' }, AD); ok('unknown plan 400', r.s === 400, r);
+  r = await call('POST', '/admin/users/assign-plan', { email: 'assign@test.com', plan_id: 'club_annual' }, AS); ok('only admin can assign', r.s === 403, r);
+  r = await call('POST', '/club/officers', { email: 'assign@test.com' }, CLB); ok('cannot take someone with their own club plan', r.s === 409 && r.j.error === 'has_club_plan', r);
+  r = await call('POST', '/admin/users', { first_name: 'New', last_name: 'Officer', email: 'newclub@test.com', plan_id: 'club_monthly' }, AD); const nu = await db.query("select plan_id,sub_status from users where email='newclub@test.com'"); ok('admin can create an account on a club plan', r.s === 200 && nu.rows[0].plan_id === 'club_monthly', nu.rows[0]);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
 hs.close();
