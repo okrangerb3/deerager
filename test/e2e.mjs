@@ -601,6 +601,11 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('GET', '/bucks/' + D2 + '/consults', null, CLB); const nc = r.j.find(x => x.status === 'needs_info'); ok('hunter sees the requested angles and note', nc && nc.need_angles.length === 2 && nc.need_angles.includes('left_side') && /shadow/.test(nc.need_info), r.j);
   r = await call('POST', '/consults/' + cid + '/reply', { text: 'Added them' }, CLB); ok('hunter replies and it goes back to the biologist', r.s === 200, r);
   r = await call('POST', '/bio/consults/' + cid + '/need-info', { angles: ['close_molars'] }, BA); ok('angle-only request works', r.s === 200, r);
+  // biologist waives the charge (Stripe is unreachable in tests, so the refund step must fail cleanly and change nothing)
+  const wid = (await db.query("select id from consults where requested_bio=$1", [baid])).rows[0].id;
+  r = await call('POST', '/bio/consults/' + wid + '/waive', {}, BB); ok('another biologist cannot waive it', r.s === 404, r);
+  r = await call('POST', '/bio/consults/' + wid + '/waive', {}, BA); ok('waive fails cleanly when Stripe cannot refund, nothing changes', (r.s === 502 || r.s === 503) && (await db.query("select 1 from consults where id=$1 and waived_at is null and payout_cents=3150", [wid])).rowCount === 1, r);
+  await db.query("update consults set payment_intent=null where id=$1", [wid]);
   r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
