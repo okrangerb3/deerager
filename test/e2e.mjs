@@ -606,6 +606,8 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('POST', '/bio/consults/' + wid + '/waive', {}, BB); ok('another biologist cannot waive it', r.s === 404, r);
   r = await call('POST', '/bio/consults/' + wid + '/waive', {}, BA); ok('waive fails cleanly when Stripe cannot refund, nothing changes', (r.s === 502 || r.s === 503) && (await db.query("select 1 from consults where id=$1 and waived_at is null and payout_cents=3150", [wid])).rowCount === 1, r);
   await db.query("update consults set payment_intent=null where id=$1", [wid]);
+  r = await call('PUT', '/bio/payout-note', { note: 'Zelle 555-0100' }, BA); r = await call('GET', '/bio/pricing', null, BA); ok('biologist can leave manual payout details', r.j.payout_note === 'Zelle 555-0100', r.j);
+  r = await call('GET', '/admin/biologists/' + baid, null, AD); ok('admin sees how to pay them', r.s === 200 && r.j.biologist?.payout_note === 'Zelle 555-0100' || r.j.payout_note === 'Zelle 555-0100' || JSON.stringify(r.j).includes('Zelle 555-0100'), r.s);
   r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
