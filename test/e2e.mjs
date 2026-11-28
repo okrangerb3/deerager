@@ -571,6 +571,8 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('PUT', '/admin/users/' + prid + '/membership', { role: 'admin' }, PL); ok('non-admin cannot change membership', r.s === 403, r);
   const adminId = await uid('admin@test.com'); r = await call('PUT', '/admin/users/' + adminId + '/membership', { role: 'user' }, AD); ok('admin cannot demote self', r.s === 400 && r.j.error === 'cannot_demote_self', r);
   r = await call('PUT', '/admin/users/' + prid + '/membership', { plan_id: 'trial' }, AD); r = await call('GET', '/me', null, PR); ok('can reset to free trial', r.j.plan_id === 'trial' && r.j.sub_status === 'none', r.j);
+  r = await call('GET', '/admin/feedback', null, AD); ok('admin feedback lists graded deer, regions and flags', r.s === 200 && Array.isArray(r.j.flags) && Array.isArray(r.j.graded) && r.j.regions.length >= 1 && r.j.graded.every(g => 'buck_id' in g && 'shown' in g), r.j);
+  r = await call('GET', '/admin/feedback', null, PL); ok('feedback is admin only', r.s === 403, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
 hs.close();

@@ -110,3 +110,11 @@ Deer with a known age (the "Age you believe he is" field, an admin grade, or a b
 - Club plans include 5 officer logins besides the owner (Admin → Plans → Officer logins). The owner invites by email in the Club tab. Existing verified accounts link at once; new people sign up with that email and confirm it, and the club appears automatically.
 - Officers see and manage every club deer and scan under the club's plan; only the owner can invite, remove officers or rename the club. Officers keep their own account, password and profile.
 - Admin → Users → "Assign a plan by email" gives any existing account a plan (e.g. a club plan) with no Stripe charge.
+
+## Club bylaws, fines and votes
+- The club owner uploads bylaws (photo or PDF). The AI reads the buck rules (minimum age, points, spread, net score, scoring deadline, reminder days, fine amount) into an editable form; the owner checks them and confirms before they apply.
+- Members with an email get a reminder before their scoring deadline (and one when overdue) that says a club fine applies. A buck that breaks the rules becomes a proposed fine; the officers the president picked as approvers vote, and the member is emailed only after enough approvals. The president can change approvers per fine or waive a fine.
+
+## Admin feedback and membership
+- Admin → Feedback lists every deer with a known age next to the AI's age, by region, flags regions whose curve looks off (and emails admins when that changes), and sets a region's shift in one tap.
+- Admin → Users → a person → Membership changes their role (hunter, biologist, admin) and plan (trial, free, Pro, club) with no Stripe charge.
