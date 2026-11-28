@@ -619,6 +619,11 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('GET', '/admin/consults', null, AD); ok('admin consult list marks the freebie', JSON.stringify(r.j).includes('"free":true'), r.s);
   r = await call('POST', '/bio/consults/' + fr.id + '/waive', {}, BA); ok('nothing to waive on a free request', r.s === 409 && r.j.error === 'no_charge', r);
   r = await call('POST', '/bucks/' + AFD + '/consult', { kind: 'age', biologist_id: baid }, AD); ok('still one active request per kind', r.s === 409, r);
+  r = await call('POST', '/bucks/' + AFD + '/consult', { kind: 'consult', question: 'x' }, AD); ok('question needs real text', r.s === 400 && r.j.error === 'consult_needs_question', r);
+  r = await call('POST', '/bucks/' + AFD + '/consult', { kind: 'consult', question: 'Is he older than the scan says?', biologist_id: baid }, AD); ok('admin question skips payment too', r.s === 200 && r.j.free === true, r);
+  r = await call('GET', '/bio/queue', null, BA); const qq = r.j.items.find(x => x.kind === 'consult' && x.name === 'Admin Free Deer'); ok('free question reaches the biologist, marked free, with the question text', qq && qq.free === true && qq.price_cents === 0 && /older than the scan/.test(qq.question), r.j.items);
+  r = await call('POST', '/bio/consults/' + qq.id + '/claim', null, BA); r = await call('POST', '/bio/consults/' + qq.id + '/answer', { notes: 'Looks 4.5 to me.' }, BA); ok('biologist answers the question', r.s === 200, r);
+  r = await call('GET', '/bucks/' + AFD + '/consults', null, AD); ok('admin sees the answer and the freebie flag', r.j.some(x => x.kind === 'consult' && x.status === 'answered' && x.free === true), r.j);
   r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }

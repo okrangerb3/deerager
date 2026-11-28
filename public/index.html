@@ -450,7 +450,7 @@ async function bioAsk(kind){const r=S.view==='res'?S.res:S.scan;if(!r)return;let
  $('#bdgo').onclick=async()=>{const err=t=>{$('#bde').textContent=t},sel=val('bdk'),q=val('bdq').trim();if(kind==='consult'&&q.length<5)return err('Type your question first.');
   try{let id=sel;if(sel==='new'){const nm=val('bdname').trim();if(!nm)return err('Name the deer first.');const b=await api('/bucks',{method:'POST',json:{name:nm}});id=b.id;S.bucks=await api('/bucks')}
    if(id!==r.buck_id){await api('/scans/'+r.id,{method:'PATCH',json:{buck_id:id}});r.buck_id=id}
-   const j=await api('/bucks/'+id+'/consult',{method:'POST',json:{kind,question:q,biologist_id:val('bdb')||undefined}});if(j.free){done();toast('Sent to the biologist. No charge for admins.');await loadConsults(id);S.buck=await api('/bucks/'+id);go('buck');return}location.href=j.url}catch(e){err(e.message)}}}
+   const j=await api('/bucks/'+id+'/consult',{method:'POST',json:{kind,question:q,biologist_id:val('bdb')||undefined}});if(j.free){done();toast('Sent to the biologist. No charge for admins.');await loadConsults(id);S.buck=await api('/bucks/'+id);go('buck');return}if(!j.url)return err('Something changed on our end. Reload the page and try again.');location.href=j.url}catch(e){err(e.message)}}}
 const CST={pending_payment:'Waiting for payment',open:'In the queue',claimed:'Biologist reviewing',needs_info:'Biologist needs more from you',answered:'Answered',refunded:'Refunded'};
 const BCONF={high:'High',medium:'Medium',low:'Low'};
 async function loadConsults(id){try{S.consults=await api('/bucks/'+id+'/consults');S.cinfo=S.cinfo||await api('/consult/info')}catch{S.consults=S.consults||[]}}
