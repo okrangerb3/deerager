@@ -123,3 +123,5 @@ Deer with a known age (the "Age you believe he is" field, an admin grade, or a b
 - Each biologist sets their own price per question and per jawbone (Biologist panel → Prices & payouts, $5 to $500). They keep the payout share set in Admin → Consults; the page shows what they earn at each price. Bank details are entered on Stripe's own page (Get paid), and earnings show on the same tab and on Earnings.
 - Hunters choose a biologist and see that price before paying; a request goes to the chosen biologist's queue only.
 - When a biologist needs more, they tick the exact photos wanted (left side, right side, top, close-ups, whole deer, scale, better light) and/or type a note. The hunter gets an email and an Add button for each angle on the deer's page.
+
+Biologist results for hunters: `GET /api/consults` lists your own requests. Home shows a "Biologist results" card, and the answer also appears on the scan report and the deer page.

@@ -134,6 +134,8 @@ r = await call('POST', '/admin/models/test', null, AD); ok('admin model connecti
   r = await call('POST', '/consults/' + idC + '/reply', { text: 'Added it.' }, A); ok('hunter replies, back to the biologist', r.s === 200, r);
   r = await call('POST', '/bio/consults/' + idC + '/answer', { notes: 'Rack alone cannot tell age; 4 is plausible but 3 to 5 fits.' }, BIO); ok('biologist answers the question with no age', r.s === 200, r);
   r = await call('GET', '/bucks/' + cb + '/consults', null, A); const cc = r.j.find(x => x.kind === 'consult'); ok('consult reply has no formal age', cc.status === 'answered' && cc.answer.age === null && cc.answer.notes.includes('3 to 5'), cc);
+  r = await call('GET', '/consults', null, A); ok('hunter lists own biologist results', r.s === 200 && r.j.some(x => x.kind === 'consult' && x.status === 'answered' && x.buck_id === cb && x.answer.notes) && r.j.some(x => x.kind === 'age' && x.status === 'answered'), r.j);
+  r = await call('GET', '/consults', null, AD); ok('other users do not see them', r.s === 200 && !r.j.some(x => x.buck_id === cb), r.j);
   r = await call('GET', '/bio/earnings', null, BIO); ok('earnings show each deer separately', r.s === 200 && r.j.answered === 2 && r.j.earned === 3150 && r.j.owed === 3150 && r.j.paid === 0 && r.j.list.length === 2, r.j);
   r = await call('GET', '/admin/consults', null, AD); ok('admin sees revenue, net and the biologist', r.s === 200 && r.j.totals.revenue === 4500 && r.j.totals.platform_net === 1350 && r.j.biologists.length === 1 && r.j.biologists[0].unpaid === 3150, r.j.totals);
   r = await call('POST', '/admin/consults/' + idA + '/mark-paid', null, AD); ok('admin marks a payout paid', r.s === 200, r);
