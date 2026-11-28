@@ -136,6 +136,10 @@ r = await call('POST', '/admin/models/test', null, AD); ok('admin model connecti
   r = await call('GET', '/bucks/' + cb + '/consults', null, A); const cc = r.j.find(x => x.kind === 'consult'); ok('consult reply has no formal age', cc.status === 'answered' && cc.answer.age === null && cc.answer.notes.includes('3 to 5'), cc);
   r = await call('GET', '/consults', null, A); ok('hunter lists own biologist results', r.s === 200 && r.j.some(x => x.kind === 'consult' && x.status === 'answered' && x.buck_id === cb && x.answer.notes) && r.j.some(x => x.kind === 'age' && x.status === 'answered'), r.j);
   r = await call('GET', '/consults', null, AD); ok('other users do not see them', r.s === 200 && !r.j.some(x => x.buck_id === cb), r.j);
+  { const pid = (await db.query("insert into consults(buck_id,hunter_id,question,price_cents,payout_pct,payout_cents,kind,status) select $1,id,'stuck',3000,70,2100,'age','pending_payment' from users where email=(select email from users where id=(select hunter_id from consults where buck_id=$1 limit 1)) returning id", [cb])).rows[0].id;
+    r = await call('GET', '/consults', null, A); ok('stuck payment shows up', r.j.some(x => x.id === pid && x.status === 'pending_payment'), r.j);
+    r = await call('POST', '/consults/' + pid + '/discard', null, AD); ok('others cannot discard it', r.s === 404, r);
+    r = await call('POST', '/consults/' + pid + '/discard', null, A); ok('owner discards stuck request', r.s === 200, r); }
   r = await call('GET', '/bio/earnings', null, BIO); ok('earnings show each deer separately', r.s === 200 && r.j.answered === 2 && r.j.earned === 3150 && r.j.owed === 3150 && r.j.paid === 0 && r.j.list.length === 2, r.j);
   r = await call('GET', '/admin/consults', null, AD); ok('admin sees revenue, net and the biologist', r.s === 200 && r.j.totals.revenue === 4500 && r.j.totals.platform_net === 1350 && r.j.biologists.length === 1 && r.j.biologists[0].unpaid === 3150, r.j.totals);
   r = await call('POST', '/admin/consults/' + idA + '/mark-paid', null, AD); ok('admin marks a payout paid', r.s === 200, r);
