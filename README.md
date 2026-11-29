@@ -125,3 +125,5 @@ Deer with a known age (the "Age you believe he is" field, an admin grade, or a b
 - When a biologist needs more, they tick the exact photos wanted (left side, right side, top, close-ups, whole deer, scale, better light) and/or type a note. The hunter gets an email and an Add button for each angle on the deer's page.
 
 Biologist results for hunters: `GET /api/consults` lists your own requests. Home shows a "Biologist results" card, and the answer also appears on the scan report and the deer page.
+
+Biologist age certificate: when a biologist answers an age request, the deer's confirmed age becomes his age, the Biologist age button greys out for that deer (questions stay open), and the hunter can open a printable Certificate of Age (`GET /api/consults/:id/certificate`). Admins open the same certificate from Admin > Consults > View.
