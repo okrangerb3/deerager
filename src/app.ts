@@ -839,7 +839,7 @@ app.post('/api/bucks/:id/consult', auth, gate, async c => { const u = c.get('use
   if (kind === 'consult' && question.length < 5) return c.json({ error: 'consult_needs_question' }, 400);
   if (!(await q('select 1 from scans where buck_id=$1 union all select 1 from buck_photos where buck_id=$1 limit 1', [b.id])).length) return c.json({ error: 'consult_needs_photos' }, 400);
   if ((await q("select 1 from consults where buck_id=$1 and kind=$2 and status in ('open','claimed','needs_info') limit 1", [b.id, kind])).length) return c.json({ error: 'consult_active' }, 409);
-  const freeReq = c.get('actor').role === 'admin'; // admins can send requests without a charge
+  const freeReq = c.get('actor').role === 'admin' && body.mode !== 'real'; // admins can send requests without a charge
   const st = await getStripe(); if (!st && !freeReq) return c.json({ error: 'billing_not_configured' }, 503);
   const cfg = await consultCfg(); let bio: any = null; if (body.biologist_id) { [bio] = await q("select id,bio_consult_cents,bio_age_cents,payout_pct from users where id=$1 and role='biologist' and status='active'", [String(body.biologist_id)]); if (!bio) return c.json({ error: 'not_found' }, 404); }
   const price = (kind === 'consult' ? bio?.bio_consult_cents : bio?.bio_age_cents) || (kind === 'consult' ? cfg.consult_price_cents : cfg.age_price_cents), pct = bio?.payout_pct ?? cfg.payout_pct; if (freeReq) { const [fr] = await q("insert into consults(buck_id,hunter_id,question,price_cents,payout_pct,payout_cents,kind,requested_bio,status,paid_at,free) values($1,$2,$3,0,$4,0,$5,$6,'open',now(),true) returning id,requested_bio", [b.id, u.id, question, pct, kind, bio?.id || null]);
