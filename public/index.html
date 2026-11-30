@@ -114,7 +114,7 @@ bc:{t:'Antler photo estimate',s:'Two angles with something of known size for sca
 const WIND=['N','NE','E','SE','S','SW','W','NW'],RUT=['Early / pre-rut','Seeking','Chasing','Peak breeding','Post-rut','Not rutting'],TACT=['Rattling','Grunting','Doe bleat','Doe urine / scent','Hay / food attractant','Mock scrape','Decoy','Cold front'];
 const fld=(id,l,v='',t='text',x='')=>`<label class="l" for="${id}">${l}</label><input id="${id}" type="${t}" value="${esc(v)}" ${x}>`;
 const val=id=>($('#'+id)||{}).value||'';
-const logo=`<img src="/logo.svg" alt="">`,SPLASH=$('#seo')?$('#seo').innerHTML:'';
+const logo=`<img src="/logo.svg" alt="Deer Ager logo: a deer tooth with antlers">`,SPLASH=$('#seo')?$('#seo').innerHTML:'';
 const hero=()=>`<div style="text-align:center;margin:8px 0 14px"><img src="/logo.svg" width="64" height="64" alt="Deer Ager"><h1 style="font-size:24px">Estimate a deer's age from its jawbone or a photo</h1></div>`;
 function paidPlans(){return (S.plans||[]).filter(p=>(p.interval==='month'||p.interval==='year')&&p.kind!=='club')}
 function clubPlans(){return (S.plans||[]).filter(p=>(p.interval==='month'||p.interval==='year')&&p.kind==='club')}
