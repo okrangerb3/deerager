@@ -3,7 +3,7 @@ import pg from 'pg'; import bcrypt from 'bcryptjs';
 const BASE = process.env.BASE || 'http://localhost:3000'; let fails = 0; const ok = (n, c, d) => { console.log((c ? 'PASS ' : 'FAIL ') + n, c ? '' : JSON.stringify(d)); if (!c) fails++; };
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
 const bid = (await db.query("insert into bucks(user_id,name) select id,'Cert Buck' from users where email='admin@test.com' returning id")).rows[0].id, bio = (await db.query("select id from users where email='bio-a@test.com'")).rows[0].id;
-await db.query("update bucks set name='Cert Buck',confirmed_age='4.5',confirmed_by='Pat Biologist',confirmed_method='biologist' where id=$1", [bid]);
+await db.query("update bucks set weight=185,points=8,name='Cert Buck',confirmed_age='4.5',confirmed_by='Pat Biologist',confirmed_method='biologist' where id=$1", [bid]);
 await db.query("insert into consults(buck_id,hunter_id,biologist_id,question,price_cents,payout_pct,payout_cents,kind,status,paid_at,answer_age,answer_conf,answer_notes,answer_data,answered_at) select $1,user_id,$2,'',3000,70,2100,'age','answered',now(),'4.5','high','Biologist age report\nNote: Clean photos.','{\"basis\":\"jaw\",\"quality\":\"good\"}',now() from bucks where id=$1", [bid, bio]);
 const sid = (await db.query("insert into scans(user_id,mode,class,range,confidence,flags,observations,buck_id) select user_id,'jaw','4.5','4.5-5.5',70,'{\"usable\":true}','{}',id from bucks where id=$1 returning id", [bid])).rows[0].id;
 const login = await (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@test.com', password: 'adminpass12' }) })).json();
@@ -12,7 +12,7 @@ await p.goto(BASE); await p.evaluate(t => localStorage.setItem('t', t), login.to
 await p.evaluate(id => openScan(id), sid); await p.waitForSelector('text=Biologist aged');
 ok('age button is greyed out once aged', await p.locator('button:disabled:has-text("Biologist aged")').count() >= 1);
 ok('certificate button shown', await p.locator('button:has-text("Certificate")').count() >= 1); await p.evaluate(() => certOpen(S.myConsults.find(x => x.kind === 'age' && x.status === 'answered').id)); await p.waitForSelector('.cert');
-const tx = await p.textContent('.cert'); ok('certificate shows age, deer and number', /Certificate of Age/.test(tx) && /4½ years/.test(tx) && /Cert Buck/.test(tx) && /DA-[0-9A-F]{8}/.test(tx), tx.slice(0, 300));
+const tx = await p.textContent('.cert'); ok('certificate has no confidence or photo quality, shows weight', !/Confidence/.test(tx) && !/Photo quality/.test(tx) && /Weight\s*185 lbs/.test(tx), tx); ok('certificate shows age, deer and number', /Certificate of Age/.test(tx) && /4½ years/.test(tx) && /Cert Buck/.test(tx) && /DA-[0-9A-F]{8}/.test(tx), tx.slice(0, 300));
 await p.evaluate(() => openBuck(S.cert && document.querySelector('.cert') ? S.buck && S.buck.id || '' : '')).catch(() => {});
 await p.evaluate(id => openBuck(id), bid); await p.waitForSelector('text=Printable report');
 const bt = await p.textContent('main'); ok('deer page has report and certificate buttons at the top', /Printable report/.test(bt) && /View certificate/.test(bt), bt.slice(0, 200));
