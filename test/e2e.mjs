@@ -601,6 +601,7 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   // biologist-chosen prices and requested biologists
   r = await call('POST', '/admin/users', { first_name: 'Ann', last_name: 'Biol', email: 'bio-a@test.com', password: 'correct-horse-9', role: 'biologist', title: 'State biologist' }, AD); r = await call('POST', '/admin/users', { first_name: 'Bob', last_name: 'Wild', email: 'bio-b@test.com', password: 'correct-horse-9', role: 'biologist' }, AD);
   r = await call('POST', '/login', { email: 'bio-a@test.com', password: 'correct-horse-9' }); const BA = r.j.token; r = await call('POST', '/login', { email: 'bio-b@test.com', password: 'correct-horse-9' }); const BB = r.j.token; const baid = await uid('bio-a@test.com'), bbid = await uid('bio-b@test.com');
+  r = await call('POST', '/bio/dashboard', null, BA); ok('stripe dashboard link needs a payout account first', r.s === 400 && r.j.error === 'no_payout_account', r); r = await call('POST', '/bio/dashboard', null, PL); ok('dashboard link is biologist only', r.s === 403, r.s);
   r = await call('GET', '/bio/pricing', null, BA); ok('biologist starts on the house prices', r.s === 200 && r.j.consult_cents === null && r.j.default_age_cents > 0 && r.j.payout_pct > 0, r.j);
   r = await call('PUT', '/bio/pricing', { consult_cents: 2000, age_cents: 4500 }, BA); ok('biologist sets own prices', r.s === 200, r);
   r = await call('PUT', '/bio/pricing', { consult_cents: 100, age_cents: 4500 }, BA); ok('price below $5 refused', r.s === 400 && r.j.error === 'invalid_price', r);
