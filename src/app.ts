@@ -272,6 +272,8 @@ app.post('/api/hit', async c => { if (limited(c, 'hit', 300)) return c.body(null
   await q('insert into visits(path,ref,utm_source,utm_medium,utm_campaign,visitor,device,country,landing) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [t(b.path), ref || null, t(b.source), t(b.medium), t(b.campaign), visitor, dev, t(c.req.header('cf-ipcountry')), !!b.landing]); return c.body(null, 204); });
 app.get('/health', c => c.text('ok'));
 const OGIMG = Bun.file(new URL('../public/og.png', import.meta.url)); app.get('/og.png', async c => c.body(await OGIMG.arrayBuffer(), 200, { 'content-type': 'image/png', 'cache-control': 'public,max-age=86400' }));
+// raster icons: Google's search results need a real .ico or PNG (multiples of 48px); an SVG alone often shows the default globe
+for (const [path, file, type] of [['/favicon.ico', 'favicon.ico', 'image/x-icon'], ['/favicon-48.png', 'favicon-48.png', 'image/png'], ['/favicon-96.png', 'favicon-96.png', 'image/png'], ['/favicon-192.png', 'favicon-192.png', 'image/png'], ['/icon-512.png', 'icon-512.png', 'image/png'], ['/apple-touch-icon.png', 'apple-touch-icon.png', 'image/png']]) { const buf = new Uint8Array(await Bun.file(new URL('../public/' + file, import.meta.url)).arrayBuffer()); app.get(path, c => c.body(buf, 200, { 'content-type': type, 'cache-control': 'public,max-age=86400' })); }
 app.get('/logo.svg', c => c.body(LOGO, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public,max-age=86400' }));
 app.get('/logo-full.svg', c => c.body(LOGOFULL, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public,max-age=86400' }));
 
