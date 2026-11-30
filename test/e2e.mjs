@@ -590,6 +590,7 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('GET', '/admin/feedback', null, AD); ok('admin feedback lists graded deer, regions and flags', r.s === 200 && Array.isArray(r.j.flags) && Array.isArray(r.j.graded) && r.j.regions.length >= 1 && r.j.graded.every(g => 'buck_id' in g && 'shown' in g), r.j);
   { const bk = (await db.query("select id from bucks where name='Consult Buck' limit 1")).rows[0]; if (bk) { r = await call('GET', '/admin/feedback', null, AD); const g = r.j.graded.find(x => x.buck_id === bk.id); ok('biologist-aged deer shows source Biologist', !g || (g.source === 'biologist' && !!g.by), g); } }
   r = await call('GET', '/admin/feedback', null, PL); ok('feedback is admin only', r.s === 403, r);
+  r = await call('POST', '/admin/stripe/sync', null, PL); ok('stripe sync is admin only', r.s === 403, r);
   r = await signup('cadm@test.com'); const CA = r.j.token; await verify('cadm@test.com'); const caid = await uid('cadm@test.com');
   r = await call('PUT', '/admin/users/' + caid + '/membership', { role: 'club_admin' }, AD); r = await call('GET', '/me', null, CA); ok('club admin role gives a club plan', r.j.role === 'club_admin' && r.j.plan_kind === 'club' && r.j.club_role === 'owner', r.j);
   r = await signup('cof@test.com'); const CO = r.j.token; await verify('cof@test.com'); const coid = await uid('cof@test.com');
