@@ -665,6 +665,11 @@ r = await call('GET', '/admin/bizplan', null, A); ok('business plan hidden from 
 r = await call('GET', '/admin/bizplan', null, AD); ok('admin gets the plan script', r.s === 200 && r.j.js.includes('BIZ'), r.s);
 r = await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: true }, AD); ok('milestone ticked', r.s === 200 && r.j.done, r);
 r = await call('GET', '/admin/bizplan', null, AD); ok('tick is remembered', !!r.j.done.p1b, r.j);
+r = await call('PUT', '/admin/bizplan/pitch', { sections: { tech: 'T', obj: 'O', market: 'M', team: 'X' } }, AD); ok('NSF pitch saved', r.s === 200, r);
+r = await call('GET', '/admin/bizplan', null, AD); ok('NSF pitch comes back', r.j.pitch && r.j.pitch.sections.tech === 'T', r.j.pitch);
+r = await call('PUT', '/admin/bizplan/pitch', { sections: { tech: 'T' } }, AD); ok('NSF pitch needs all four sections', r.s === 400, r);
+await db.query("delete from settings where key='nsf_pitch'");
+r = await call('PUT', '/admin/bizplan/pitch', { sections: { tech: 'T', obj: 'O', market: 'M', team: 'X' } }, A); ok('members cannot edit the NSF pitch', r.s === 403, r);
 await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: false }, AD); r = await call('GET', '/admin/bizplan', null, AD); ok('tick can be removed', !r.j.done.p1b, r.j);
 // --- mobile app support: CORS for the app, print links, store links, account deletion
 let pre = await fetch(BASE + '/api/me', { method: 'OPTIONS', headers: { origin: 'capacitor://localhost', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,x-da-native' } });

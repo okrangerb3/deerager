@@ -64,6 +64,8 @@
       ['p1f', 'Decide the pricing test: $24.99 vs $34.99 vs $39.99 per year (onX Hunt Elite is $99.99 per year, so hunters already pay for apps)'],
       ['p1h', 'Recruit 5 biologists with a following (agency contacts, QDMA branch members, local clubs) and give each a referral link; they set their own consult and aging prices'],
       ['p1i', 'Get written permission for every testimonial and photo, and have the attorney check "certified age" and accuracy wording before it goes on the site or in ads'],
+      ['p1j', 'NSF Seed Fund: take the Project Suitability Assessment, finish the four-section Project Pitch (Admin > Business plan, section 11), and have a biologist or advisor review it'],
+      ['p1k', 'NSF Seed Fund: line up a wildlife biologist or ML advisor, 2 or 3 letters of support (agency, check station, cementum lab), then submit the Project Pitch and watch for the 1 to 2 month reply'],
       ['p1g', 'GATE 1: only keep spending on growth if accuracy meets your bar; otherwise fix the model first'] ] },
     { id: 'p2', t: 'Phase 2 · Mar to Jun 2027 · Build the engine (quiet season)', why: 'Traffic is low in spring. Use it to build the assets and partners that pay off at season.', items: [
       ['p2a', 'Publish 20+ SEO pages: state-by-state aging guides, "how old is my buck", Boone & Crockett scoring, tooth wear charts'],
@@ -216,7 +218,72 @@ ${PHASES.map(p => { const pn = p.items.filter(i => done[i[0]]).length; return `<
 <div class="card"><h3>13. Assumptions and disclaimer</h3><p class="mut">Market figures are from the cited public sources. Everything else (conversion, retention, growth, costs) is an assumption you should replace with your own measured numbers as they arrive. This is a planning aid, not legal, tax or investment advice.</p></div>`;
   }
 
-  function page(L, done) {
+  // ---- NSF SBIR/STTR project pitch: drafts that fit NSF's four sections and character limits (3,500 / 3,500 / 1,750 / 1,750). [Brackets] are facts only you can supply.
+  const PITCH_LIMITS = { tech: 3500, obj: 3500, market: 1750, team: 1750 };
+  const PITCH_TITLES = { tech: 'Technology Innovation', obj: 'Technical Objectives and Challenges', market: 'Market Opportunity', team: 'Company and Team' };
+  const PITCH_DEFAULT = {
+    tech: `Deer herd management on private land is run by hunting clubs, leases and landowner cooperatives, and it depends on one measurement: the age of the deer that are harvested. Age structure tells a club whether it is shooting too many young bucks, how many does to take, and whether its harvest rules are working. Today that age comes from a biologist or an experienced member reading tooth replacement and wear by eye, which varies between observers, or from a lab cementum count that takes weeks and a fee. Most clubs get few, inconsistent ages, so management decisions rest on guesses.
+
+Deer Ager turns every member's phone into a consistent aging station. The high-risk innovation is a calibrated, uncertainty-aware reading pipeline that works on jaw photos taken by untrained people in uncontrolled conditions, and rolls the results up into a club-level age structure. It has four parts. (1) A capture protocol and automated gate that checks each photo set for blur, glare, missing views and mislabeled sides. (2) Evidence-grounded reading: vision models grade tooth replacement and wear and return the evidence behind each grade, not only an age. (3) An ensemble: several independent models read the same photos with repeated passes, and results are combined by voting, with confidence lowered when readings disagree. (4) Calibration against ground truth: regional wear curves (soil, grit and diet change how fast teeth wear) are fitted to jaws of known age so that a stated 80% confidence is right about 80% of the time, and club records can be audited by a biologist.
+
+What is unproven, and why it is R&D: it is not known how accurately wear and replacement can be read from phone photos across lighting, angles and cameras; how the wear-to-age relationship shifts by region; or whether the stated probabilities are trustworthy enough to base a harvest plan on. We also do not know how well individual age estimates combine into reliable herd age-structure statistics for a property, when each estimate carries its own uncertainty. Answering these needs a graded dataset of jaws with independently known age, which does not exist commercially, and a validation study on working club properties.
+
+Why it is significantly better: it is as fast as a visual estimate, needs no trained person, gives the same answer for the same photos, and reports the odds for each age class. A commercial product already exists at deerager.com, so Phase I R&D proves accuracy, calibration and the club-level roll-up, not product features. If it works, clubs can manage herds on consistent data, and with consent that data can support state wildlife agencies and conservation research.`,
+    obj: `Phase I will show, with measured evidence, that photo-based jaw aging is accurate and calibrated enough to guide herd management on club properties. Core R&D tasks and how each challenge is managed:
+
+1. Ground-truth dataset. Jaws with independently known age (cementum annuli, known-age tagged deer, or biologist-certified ages) are scarce. Plan: partner with state biologists, [N] hunting clubs, check stations and a cementum lab; photograph each jaw with the app protocol; collect [N] jaws across [R] regions with balanced age classes. Risk: hunting season timing, managed by starting in the current season and using several partners.
+2. Photo variability. Lighting, angle, phone camera and user skill change the visible evidence. Plan: test the capture protocol on [D] phone models and [U] untrained club members; measure usable-photo rate and retake prompts; tune the quality gate.
+3. Reading reliability. Model outputs vary between runs and vendors, and vendor models change. Plan: benchmark single models, ensembles and repeated passes; measure run-to-run agreement; version prompts and cache results; evaluate a fine-tuned open model as a vendor-independent baseline.
+4. Regional wear. The same wear means different ages in different habitats. Plan: fit regional shifts from graded data and test on held-out regions.
+5. Calibrated confidence. A stated probability must be trustworthy. Plan: reliability curves and calibration error on held-out jaws.
+6. Club-level age structure. Individual estimates must combine into a reliable property-level picture. Plan: simulate and test statistical roll-ups that carry each deer's uncertainty; compare with biologist-aged harvests from [N] pilot clubs; measure how many aged deer a club needs for a stable estimate.
+7. Field validation. Plan: [N] clubs age a season's harvest with the app while a biologist ages the same jaws; compare results and decisions.
+
+Success criteria (to confirm with advisors): [X]% of jaws within one year of true age, calibration error under [Y] points, run-to-run agreement above [Z]%, club age-structure estimates within [W] points of biologist estimates. A go/no-go gate at month [M] proceeds to Phase II only if targets are met. We understand the core tasks because the pipeline, club tools and an admin tool for grading jaws against known ages already run in production.`,
+    market: `Customers: hunting clubs, leases and landowner cooperatives that manage deer herds through their harvest rules (primary); wildlife biologists and consultants who advise those properties and can earn from certified readings through the platform; individual hunters; and, with consent, state wildlife agencies that want harvest age data.
+
+Value: a club gets consistent ages for every deer its members take, a shared harvest log and age-structure picture, and a biologist option for certified readings, replacing scattered guesses or a weeks-long lab test. Better data supports better decisions on how many bucks and does to harvest, which supports healthier herds and habitat.
+
+Size: [X million] U.S. deer hunters (USFWS National Survey), [Y] hunting clubs, leases and cooperatives, and [Z] acres under deer management [cite sources]. Revenue: club plans and member subscriptions, individual plans, and a marketplace where biologists set their own prices.
+
+Competition: field guides and visual estimates (free, inconsistent); biologists and check stations (accurate but limited access); cementum labs (precise but slow and costly); hunting map and log apps (no aging). To our knowledge none offers instant photo-based aging with stated uncertainty and club-level roll-ups [verify before submitting]. Our edge: a working club product, a data flywheel where every graded jaw improves the model, and a biologist network that supplies ground truth.`,
+    team: `Brent Kern, founder [confirm title], has led enterprise software and cloud infrastructure sales (including Docker/Mirantis and US Signal) and built and launched Deer Ager end to end: web and mobile apps, billing, club and admin tools, the analysis pipeline and the biologist marketplace. [Add hunting, club and land-management background.]
+
+Gaps and plan: (1) Wildlife biology and herd management: [name a biologist advisor or PI] to design the ground-truth study and the age-structure analysis. (2) Computer vision and machine learning: [advisor, consultant, planned hire or university STTR partner]. (3) Statistics: [advisor] for calibration and club-level estimates. (4) Field partners: [N] pilot hunting clubs, [state agency or check stations], [cementum lab]; attach letters of support. The Phase I budget funds the advisors and the dataset.
+
+Commitment: the founder works on Deer Ager [full time], the product is live and selling, and subscription revenue funds operations beyond the grant.`
+  };
+  const PITCH_SLIDES = [
+    ['Cover', 'Deer Ager: better deer herd management through the hunting clubs that run it'],
+    ['The need', 'Clubs manage herds on harvest age data, but most get few, inconsistent ages'],
+    ['Technology innovation', 'Calibrated phone-photo aging with a club-level age-structure roll-up'],
+    ['How it works', 'Photos > quality gate > multi-model reading > calibrate > age odds > club age structure'],
+    ['Technical objectives and challenges', 'Ground truth, photo variability, reliability, regional wear, calibration, club roll-up'],
+    ['Phase I plan', 'Dataset, benchmarking, calibration, pilot clubs with biologists, go/no-go gate'],
+    ['Market opportunity', 'Clubs, leases and cooperatives first; biologists, hunters and agencies next'],
+    ['Competitive landscape', 'Eyeballing, biologists, cementum labs, hunting apps vs Deer Ager'],
+    ['Business model and traction', 'Club plans, member subscriptions, biologist marketplace, [pilot clubs]'],
+    ['Company and team', 'Founder, biologist and ML advisors, pilot clubs and agency partners'],
+    ['Conservation impact and scale', 'Consistent harvest data for healthier herds and habitat; consented data to agencies'],
+    ['Why NSF, why now', 'Ground-truth data is the barrier; Phase I proves accuracy before scale-up']
+  ];
+
+  function pitchHtml(saved) {
+    const P = Object.assign({}, PITCH_DEFAULT, (saved && saved.sections) || {});
+    const box = k => `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${PITCH_TITLES[k]}</h3><span class="mut" id="pc_${k}"></span></div>
+<textarea id="pt_${k}" data-pk="${k}" rows="${k === 'tech' || k === 'obj' ? 16 : 10}" style="width:100%;margin-top:8px">${esc(P[k])}</textarea>
+<div class="row noprint" style="gap:8px;margin-top:6px"><button class="alt sm" data-copy="${k}">Copy</button><button class="alt sm" data-resetp="${k}">Reset to draft</button></div></div>`;
+    return `<div class="card"><h3>11. NSF SBIR/STTR project pitch (draft you can edit)</h3>
+<p>The NSF Seed Fund first asks for a short <b>Project Pitch</b> with four text sections. NSF replies in about 1 to 2 months and invites a full proposal if the project fits. The drafts below are written to NSF's character limits; <b>[brackets]</b> are facts only you can supply. Edits save to your account.</p>
+<p><b>What NSF looks for:</b> <b>Impact</b> (difference for people or an industry), <b>Technological innovation</b> (R&amp;D needed to build something scalable on fundamental science or engineering), <b>Market pull</b> (evidence of an important unmet customer need) and <b>Scale</b> (basis for a large, scalable business).</p>
+<p class="mut"><b>Honest fit check:</b> NSF does not fund straightforward engineering or incremental product development. Deer Ager's app is built, so the pitch is framed around conservation and herd management through hunting clubs and the unproven research question: can phone photos support accurate, <i>calibrated</i> age estimates, and can they roll up into reliable club-level age-structure data, using a ground-truth jaw dataset that does not exist yet. Take NSF's Project Suitability Assessment first; a "No" to any of its six questions means the project is not a good fit. Limits: one pitch per window, two per 12 months, three total for the same project.</p>
+<div class="row noprint" style="gap:8px"><a href="https://seedfund.nsf.gov/apply/project-pitch-information/" target="_blank" rel="noopener"><button class="alt sm">NSF pitch instructions</button></a><b id="pstat" class="mut"></b></div></div>
+${Object.keys(PITCH_LIMITS).map(box).join('')}
+<div class="row noprint" style="gap:8px;margin:6px 0 12px"><button id="psave">Save pitch</button><span class="mut" id="pmsg"></span></div>
+<div class="card"><h3>Pitch deck outline (12 slides, same story as the four sections)</h3><ol>${PITCH_SLIDES.map(([t, m]) => `<li><b>${esc(t)}.</b> ${esc(m)}</li>`).join('')}</ol><p class="mut">Use this as the slide list for a presentation. The NSF pitch itself is the four text sections above, not slides. If invited, a full proposal needs letters of support, a budget and a commercialization plan.</p></div>`;
+  }
+
+  function page(L, done, pitch) {
     let key = 'base'; const a = Object.assign({}, DEFAULTS);
     if (L.pP) a.pP = L.pP; if (L.pC) a.pC = L.pC; if (L.aiPerScan) a.ai = Math.round(L.aiPerScan * 100) / 100;
     return `<div class="row noprint" style="justify-content:space-between"><div class="mut">Business plan · updated ${new Date().toLocaleDateString()}</div><button class="alt sm" onclick="print()">🖨 Print / PDF</button></div>
@@ -225,16 +292,26 @@ ${narrative(L)}
 <div class="card"><h3>9. Financial plan (change any number)</h3>
 <div class="tabs noprint" id="bzpre">${Object.keys(PRESETS).map(k => `<button class="${k === key ? 'on' : ''}" data-pre="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}<button data-pre="reset">Reset</button></div>
 <div id="bzin">${inputsHtml(a)}</div><div id="bzout">${resultsHtml(a)}</div></div>
-${milestonesHtml(done)}${endMatter()}`;
+${milestonesHtml(done)}${pitchHtml(pitch)}${endMatter()}`;
   }
 
   // wire up inputs and tick boxes; save(doneMap) persists, returns a promise
-  function bind(rootEl, L, done, save) {
+  function bind(rootEl, L, done, save, savePitch, pitch) {
     const a = Object.assign({}, DEFAULTS); if (L.pP) a.pP = L.pP; if (L.pC) a.pC = L.pC; if (L.aiPerScan) a.ai = Math.round(L.aiPerScan * 100) / 100;
     const base = Object.assign({}, a), out = rootEl.querySelector('#bzout');
     const redo = () => { out.innerHTML = resultsHtml(a); };
     rootEl.querySelector('#bzin').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; a[k] = PCT.has(k) ? v / 100 : v; redo(); });
     rootEl.querySelector('#bzpre').addEventListener('click', e => { const p = e.target.dataset.pre; if (!p) return; Object.assign(a, p === 'reset' ? base : PRESETS[p]); rootEl.querySelector('#bzin').innerHTML = inputsHtml(a); rootEl.querySelectorAll('#bzpre button').forEach(b => b.classList.toggle('on', b.dataset.pre === p)); redo(); });
+
+    // NSF pitch editor: live character counts, save, copy, reset
+    const pk = Object.keys(PITCH_LIMITS), pcount = () => { let over = 0, ph = 0; pk.forEach(k => { const t = rootEl.querySelector('#pt_' + k); if (!t) return; const n = t.value.length, lim = PITCH_LIMITS[k], c = rootEl.querySelector('#pc_' + k); c.textContent = `${n.toLocaleString()} / ${lim.toLocaleString()}`; c.style.color = n > lim ? '#b3261e' : ''; if (n > lim) over++; ph += (t.value.match(/\[[^\]]+\]/g) || []).length; }); const st = rootEl.querySelector('#pstat'); if (st) st.textContent = (over ? over + ' section(s) over the limit. ' : 'All sections within the limit. ') + ph + ' [bracket] item(s) still to fill in.'; };
+    if (rootEl.querySelector('#pt_tech')) { pcount();
+      rootEl.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.pk) pcount(); });
+      rootEl.addEventListener('click', async e => { const t = e.target, ck = t.dataset && t.dataset.copy, rk = t.dataset && t.dataset.resetp;
+        if (ck) { const v = rootEl.querySelector('#pt_' + ck).value; try { await navigator.clipboard.writeText(v); t.textContent = 'Copied'; setTimeout(() => t.textContent = 'Copy', 1500); } catch (_) { rootEl.querySelector('#pt_' + ck).select(); } }
+        if (rk && confirm('Replace this section with the original draft?')) { rootEl.querySelector('#pt_' + rk).value = PITCH_DEFAULT[rk]; pcount(); }
+        if (t.id === 'psave') { const sec = {}; pk.forEach(k => sec[k] = rootEl.querySelector('#pt_' + k).value); const m = rootEl.querySelector('#pmsg'); m.textContent = 'Saving…'; try { await savePitch(sec); m.textContent = 'Saved ' + new Date().toLocaleTimeString(); } catch (err) { m.textContent = 'Could not save: ' + (err.message || err); } } });
+    }
     const refresh = () => { const n = ALL.filter(i => done[i]).length; rootEl.querySelector('#bzcount').textContent = `${n} of ${ALL.length} done`; rootEl.querySelector('#bzpct').textContent = Math.round(100 * n / ALL.length) + '%'; rootEl.querySelector('#bzbar').style.width = Math.round(100 * n / ALL.length) + '%'; PHASES.forEach(p => { const el = rootEl.querySelector('#bzp_' + p.id); if (el) el.textContent = `${p.items.filter(i => done[i[0]]).length} of ${p.items.length} done`; }); };
     rootEl.onchange = async e => { const id = e.target.dataset && e.target.dataset.ms; if (!id) return; const on = e.target.checked; if (on) done[id] = new Date().toISOString(); else delete done[id];
       const l = rootEl.querySelector('#bzl_' + id), d = rootEl.querySelector('#bzd_' + id); l.style.cssText = on ? 'text-decoration:line-through;opacity:.65' : ''; d.textContent = on ? 'Done ' + done[id].slice(0, 10) : ''; refresh();

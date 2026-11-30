@@ -1124,7 +1124,10 @@ A.post('/rerun-all', async c => { if (RERUN.running) return c.json({ error: 'alr
     RERUN.running = false; RERUN.current = ''; RERUN.finished = new Date().toISOString(); })();
   return c.json({ ok: true, total: deer.length, updated_reports: recalc.scans }); });
 // business plan tab: the script is served only to admins (through the API) and the ticked milestones are saved on the server so they follow the admin to any device
-A.get('/bizplan', async c => { let done: any = {}; try { done = JSON.parse((await getSetting('bizplan_done')) || '{}'); } catch {} return c.json({ js: await asset('bizplan.js'), done }); });
+A.get('/bizplan', async c => { let done: any = {}; try { done = JSON.parse((await getSetting('bizplan_done')) || '{}'); } catch {} let pitch: any = null; try { pitch = JSON.parse((await getSetting('nsf_pitch')) || 'null'); } catch {} return c.json({ js: await asset('bizplan.js'), done, pitch }); });
+// the NSF SBIR project pitch (four text sections) is edited and kept here so it travels with the business plan
+A.put('/bizplan/pitch', async c => { const b = await c.req.json().catch(() => ({})), sec: any = {}; for (const k of ['tech', 'obj', 'market', 'team']) { if (typeof b.sections?.[k] !== 'string') return c.json({ error: 'invalid_input' }, 400); sec[k] = b.sections[k].slice(0, 8000); }
+  await setSetting('nsf_pitch', JSON.stringify({ sections: sec, saved_at: new Date().toISOString() }), c.get('user').id); await audit(c.get('user').id, 'nsf_pitch_saved', {}); return c.json({ ok: true }); });
 A.put('/bizplan/progress', async c => { const b = await c.req.json().catch(() => ({})), id = String(b.id || ''); if (!/^p\d[a-z]$/.test(id)) return c.json({ error: 'invalid_input' }, 400);
   let done: any = {}; try { done = JSON.parse((await getSetting('bizplan_done')) || '{}'); } catch {} if (b.done) done[id] = new Date().toISOString(); else delete done[id];
   await setSetting('bizplan_done', JSON.stringify(done), c.get('user').id); return c.json({ ok: true, done: done[id] || null }); });
