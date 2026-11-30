@@ -27,6 +27,11 @@ r = await signup('a@test.com', { zip: 'abc' }); ok('bad zip rejected', r.s === 4
 r = await signup('a@test.com', { address: '' }); ok('missing address rejected', r.s === 400 && r.j.error === 'missing_address', r);
 r = await signup('a@test.com', { password: 'short' }); ok('weak password rejected', r.s === 400, r);
 r = await signup('not-an-email'); ok('bad email rejected', r.s === 400, r);
+r = await signup('a@test.com', { password: 'elevenchars' }); ok('11-char password rejected (PCI: 12+)', r.s === 400 && r.j.error === 'weak_password', r);
+for (const f of ['first_name', 'last_name', 'phone', 'city', 'state', 'zip']) { r = await signup('a@test.com', { [f]: '  ' }); ok('blank ' + f + ' rejected', r.s === 400 && r.j.error === 'missing_' + f, r); }
+r = await signup('a@test.com', { first_name: '<b>x</b>' }); ok('markup in name rejected', r.s === 400 && r.j.error === 'bad_name', r);
+r = await signup('a@test.com', { phone: '555-1234' }); ok('short phone rejected', r.s === 400 && r.j.error === 'bad_phone', r);
+r = await signup('a@test.com', { address: '1' }); ok('short address rejected', r.s === 400 && r.j.error === 'bad_address', r);
 r = await signup('a@test.com'); ok('signup ok', r.s === 200 && r.j.token, r); const A = r.j.token;
 r = await signup('A@test.com'); ok('duplicate email blocked (case-insensitive)', r.s === 409, r);
 r = await call('GET', '/me', null, A); ok('new user: stage verify, no scan, profile saved', r.j.stage === 'pay' && r.j.can_scan === false && r.j.state === 'TX' && !r.j.pw && !r.j.verify_token, r.j);
@@ -647,5 +652,10 @@ r = await call('POST', '/admin/rerun-all', null, AD); ok('admin re-run all start
   r = await call('POST', '/bucks/' + D1 + '/consult', { kind: 'age', biologist_id: '00000000-0000-0000-0000-000000000000' }, CLB); ok('unknown biologist refused', r.s === 404, r);
   r = await call('GET', '/club', null, AD); ok('admin counts as club', r.s === 200, r);
 }
+// --- PCI: account lockout and incomplete-profile gate
+await signup('lock@test.com'); for (let i = 0; i < 10; i++) r = await call('POST', '/login', { email: 'lock@test.com', password: 'wrong-wrong-1' });
+r = await call('POST', '/login', { email: 'lock@test.com', password: P.password }); ok('account locked after 10 failures', r.s === 423 && r.j.error === 'account_locked', r);
+await db.query("update users set locked_until=null where email='lock@test.com'"); r = await call('POST', '/login', { email: 'lock@test.com', password: P.password }); ok('unlocked account signs in', r.s === 200, r);
+await db.query("update users set address='' where email='lock@test.com'"); r = await call('POST', '/billing/checkout', { plan: 'annual' }, r.j.token); ok('checkout blocked until profile complete', r.s === 409 && r.j.error === 'profile_incomplete', r);
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
