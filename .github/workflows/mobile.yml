@@ -1,0 +1,51 @@
+# Builds the Deer Ager phone apps. Run by hand: Actions > Mobile apps > Run workflow.
+# Needs the secrets listed in docs/MOBILE.md (signing keys). Without them the Android job still makes an unsigned debug build to prove it compiles.
+name: Mobile apps
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: Server the app talks to
+        default: https://deerager.com
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    env:
+      KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: DA_API=${{ inputs.api }} npm run sync
+      - name: Debug build (always)
+        run: cd android && ./gradlew assembleDebug
+      - name: Release bundle (when signing secrets exist)
+        if: ${{ env.KS != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/release.jks
+          cd android && ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/release.jks \
+            -Pandroid.injected.signing.store.password='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
+            -Pandroid.injected.signing.key.alias='${{ secrets.ANDROID_KEY_ALIAS }}' \
+            -Pandroid.injected.signing.key.password='${{ secrets.ANDROID_KEY_PASSWORD }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            mobile/android/app/build/outputs/apk/debug/*.apk
+            mobile/android/app/build/outputs/bundle/release/*.aab
+  ios:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: DA_API=${{ inputs.api }} npm run sync
+      - name: Compile for the simulator (proves the project builds, no signing needed)
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

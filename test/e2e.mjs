@@ -666,5 +666,23 @@ r = await call('GET', '/admin/bizplan', null, AD); ok('admin gets the plan scrip
 r = await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: true }, AD); ok('milestone ticked', r.s === 200 && r.j.done, r);
 r = await call('GET', '/admin/bizplan', null, AD); ok('tick is remembered', !!r.j.done.p1b, r.j);
 await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: false }, AD); r = await call('GET', '/admin/bizplan', null, AD); ok('tick can be removed', !r.j.done.p1b, r.j);
+// --- mobile app support: CORS for the app, print links, store links, account deletion
+let pre = await fetch(BASE + '/api/me', { method: 'OPTIONS', headers: { origin: 'capacitor://localhost', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,x-da-native' } });
+ok('app origin allowed by CORS', pre.headers.get('access-control-allow-origin') === 'capacitor://localhost', [...pre.headers]);
+pre = await fetch(BASE + '/api/me', { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'GET' } });
+ok('other origins not allowed by CORS', !pre.headers.get('access-control-allow-origin'));
+r = await call('POST', '/print-token', null, A); ok('print token issued', r.s === 200 && !!r.j.token, r); const PT = r.j.token;
+r = await call('GET', '/scans/' + sid, null, PT); ok('print token can read', r.s === 200, r.s);
+r = await call('POST', '/bucks', { name: 'Nope' }, PT); ok('print token cannot write', r.s === 403, r);
+r = await fetch(BASE + '/app-return?r=paid'); ok('app-return page hands back to app', (await r.text()).includes('deerager://return?r=paid'));
+r = await fetch(BASE + '/.well-known/apple-app-site-association'); ok('AASA not served until configured', r.status === 404);
+r = await call('POST', '/billing/checkout', { plan: 'annual' }, A); ok('checkout still works for web', r.s !== 500, r.s);
+await signup('del@test.com'); await verify('del@test.com'); await db.query("update users set sub_status='comped', plan_id='monthly' where email='del@test.com'"); r = await call('POST', '/login', { email: 'del@test.com', password: P.password }); const DT = r.j.token;
+r = await call('POST', '/bucks', { name: 'Gone' }, DT); r = await call('POST', '/scans', scanForm('jaw'), DT); ok('delete-test user has a scan', r.s === 200, r);
+r = await call('POST', '/me/delete', { password: 'wrong-wrong-12' }, DT); ok('delete account needs the right password', r.s === 401, r);
+r = await call('POST', '/me/delete', { password: P.password }, DT); ok('account deleted', r.s === 200 && r.j.ok, r);
+ok('account and data gone', (await db.query("select 1 from users where email='del@test.com'")).rowCount === 0 && (await db.query("select 1 from bucks where name='Gone'")).rowCount === 0);
+r = await call('GET', '/me', null, DT); ok('deleted account token no longer works', r.s === 401 || r.s === 403, r.s);
+r = await call('POST', '/me/delete', { password: 'adminpass12' }, AD); ok('staff cannot self-delete', r.s === 403, r);
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);

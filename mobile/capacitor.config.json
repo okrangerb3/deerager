@@ -1,0 +1,11 @@
+{
+  "appId": "com.deerager.app",
+  "appName": "Deer Ager",
+  "webDir": "www",
+  "backgroundColor": "#f4f1e8",
+  "server": { "androidScheme": "https" },
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#f4f1e8" }
+  },
+  "ios": { "contentInset": "always", "scheme": "Deer Ager" }
+}

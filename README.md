@@ -48,6 +48,9 @@ Every scan runs all configured models (Claude, OpenAI, Gemini; set the keys and 
 ## Security and PCI
 Card data never touches this server: payment uses Stripe-hosted Checkout and the Stripe billing portal (PCI SAQ A scope). Passwords are bcrypt (cost 12); API/webhook secrets are AES-256-GCM encrypted at rest; Stripe webhooks are signature-verified; email and reset tokens are stored hashed and single-use; auth endpoints are rate limited; responses carry CSP, HSTS, X-Frame-Options, nosniff and no-store headers; photos are private and served by short-lived signed URLs; users can only read their own bucks and scans (admins can read all). Complete the Stripe SAQ A attestation in your Stripe dashboard and keep Railway/GitHub access to the team that needs it.
 
+## iPhone and Android apps
+`mobile/` wraps this same web app with Capacitor, so every feature works on the phone. See `docs/MOBILE.md` for building, store rules (US-only launch because subscriptions are sold through Stripe on the web), signing and the store checklist. CI: **Actions > Mobile apps**.
+
 ## Tests
 `MOCK_MODELS=1` returns canned model output. With Postgres, `node test/fake-s3.js` and the app running: `node test/e2e.mjs` (API, ~110 checks), `node test/ui-smoke.mjs` (screens, needs jsdom) and `test/capture.mjs` (photo to results, run from a folder with jsdom installed).
 

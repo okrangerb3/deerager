@@ -1,0 +1,21 @@
+// The page as it runs inside the iPhone/Android app: bundled page, API on another origin, Bearer tokens, native plugins.
+import { createRequire } from 'module'; const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const BASE = process.env.BASE || 'http://localhost:3000'; let fails = 0; const ok = (n, c, d) => { console.log((c ? 'PASS ' : 'FAIL ') + n, c ? '' : JSON.stringify(d)); if (!c) fails++; };
+const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await ctx.newPage(), errs = [], hdrs = [], opened = [];
+p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { if (r.url().includes('/api/me') ) hdrs.push(r.headers()['x-da-native']); });
+await p.addInitScript(([api]) => { window.DA_NATIVE = true; window.DA_API = api; window.__opened = []; window.Capacitor = { Plugins: { Browser: { open: o => window.__opened.push(o.url) }, App: { addListener() {}, exitApp() {} }, SplashScreen: { hide() {} }, StatusBar: { setStyle() {} } } }; }, [BASE]);
+const email = 'native' + Date.now() + '@test.com';
+const sg = await fetch(BASE + '/api/signup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ first_name: 'Nat', last_name: 'Ive', address: '1 Deer Rd', city: 'Dallas', state: 'TX', zip: '75201', phone: '(214) 555-0101', password: 'correct-horse-9', email }) });
+const sj = await sg.json().catch(() => ({})); ok('signup ok', sg.status === 200, [sg.status, sj]);
+import pg from 'pg'; const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect(); await db.query("update users set sub_status='comped', plan_id='monthly', email_verified=true where email=$1", [email]).catch(async () => { await db.query("update users set sub_status='comped', plan_id='monthly' where email=$1", [email]) });
+await p.goto(BASE); await p.evaluate(() => go('login')); await p.waitForSelector('input[type=password]');
+await p.fill('#em', email); await p.fill('#pw', 'correct-horse-9'); await p.evaluate(() => login());
+await p.waitForFunction(() => window.S && S.me, null, { timeout: 8000 }).catch(() => {});
+ok('signed in with token (no cookies)', await p.evaluate(() => !!S.me), await p.evaluate(() => document.body.innerText.slice(0, 200)));
+ok('requests carry x-da-native', hdrs.includes('1'), hdrs);
+await p.evaluate(() => go('account')); await p.waitForSelector('text=Delete my account');
+ok('account shows delete card', true);
+await p.evaluate(() => openExt('https://checkout.stripe.com/x')); ok('external links open in system browser', (await p.evaluate(() => window.__opened)).includes('https://checkout.stripe.com/x'));
+await p.evaluate(() => { S.view = 'cert'; S.certId = 'abc'; }); await p.evaluate(() => doPrint()); const o = await p.evaluate(() => window.__opened);
+ok('print opens a read-only browser link', o.some(u => u.includes('?pt=') && u.includes('pv=cert') && u.includes('pid=abc')), o);
+ok('no js errors', errs.length === 0, errs); await db.end(); await b.close(); process.exit(fails ? 1 : 0);
