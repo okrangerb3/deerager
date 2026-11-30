@@ -3,7 +3,9 @@ import jpeg from 'jpeg-js'; import { PNG } from 'pngjs';
 import { AsyncLocalStorage } from 'node:async_hooks'; import { Hono } from 'hono'; import { cors } from 'hono/cors'; import bcrypt from 'bcryptjs'; import jwt from 'jsonwebtoken'; import crypto from 'crypto'; import Stripe from 'stripe'; import pg from 'pg'; import { mountSeo } from './seo'; import { compress } from 'hono/compress';
 const env = process.env;
 const asset = (n: string) => Bun.file(new URL('../public/' + n, import.meta.url)).text();
-const HTML = await asset('index.html'), LOGO = await asset('logo.svg'), LOGOFULL = await asset('logo-full.svg');
+const sha1 = (s: string) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 10);
+const APPJS = await asset('app.js'), APPCSS = await asset('app.css'); // the page's script and styles are separate cached files so the HTML itself is mostly readable text
+const HTML = (await asset('index.html')).replace('"/app.js"', `"/app.js?v=${sha1(APPJS)}"`).replace('"/app.css"', `"/app.css?v=${sha1(APPCSS)}"`), LOGO = await asset('logo.svg'), LOGOFULL = await asset('logo-full.svg');
 
 // ---------- database, settings, schema
 const db = new pg.Pool({ connectionString: env.DATABASE_URL, max: 10 });
@@ -274,6 +276,8 @@ app.get('/health', c => c.text('ok'));
 const OGIMG = Bun.file(new URL('../public/og.png', import.meta.url)); app.get('/og.png', async c => c.body(await OGIMG.arrayBuffer(), 200, { 'content-type': 'image/png', 'cache-control': 'public,max-age=86400' }));
 // raster icons: Google's search results need a real .ico or PNG (multiples of 48px); an SVG alone often shows the default globe
 for (const [path, file, type] of [['/favicon.ico', 'favicon.ico', 'image/x-icon'], ['/favicon-48.png', 'favicon-48.png', 'image/png'], ['/favicon-96.png', 'favicon-96.png', 'image/png'], ['/favicon-192.png', 'favicon-192.png', 'image/png'], ['/icon-512.png', 'icon-512.png', 'image/png'], ['/apple-touch-icon.png', 'apple-touch-icon.png', 'image/png']]) { const buf = new Uint8Array(await Bun.file(new URL('../public/' + file, import.meta.url)).arrayBuffer()); app.get(path, c => c.body(buf, 200, { 'content-type': type, 'cache-control': 'public,max-age=86400' })); }
+app.get('/app.js', c => c.body(APPJS, 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public,max-age=31536000,immutable' }));
+app.get('/app.css', c => c.body(APPCSS, 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public,max-age=31536000,immutable' }));
 app.get('/logo.svg', c => c.body(LOGO, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public,max-age=86400' }));
 app.get('/logo-full.svg', c => c.body(LOGOFULL, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public,max-age=86400' }));
 

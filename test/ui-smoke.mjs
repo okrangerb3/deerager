@@ -1,9 +1,9 @@
-import { JSDOM, VirtualConsole } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom'; import { inlineJs } from './_inline.mjs';
 const B = 'http://localhost:3000'; const errs = []; let fails = 0;
 const ok = (n, c, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + x)); if (!c) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function open(token, path = '/') { const vc = new VirtualConsole(); vc.on('jsdomError', e => errs.push(String(e.message).slice(0, 200))); vc.on('error', e => errs.push(String(e).slice(0, 200)));
-  const html = await (await fetch(B + path)).text(); const dom = new JSDOM(html, { url: B + path, runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc, beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, B), o); w.scrollTo = () => {}; if (token) w.localStorage.setItem('t', token); w.confirm = () => true; w.prompt = () => 'x@test.com'; } });
+  const html = await inlineJs(await (await fetch(B + path)).text(), B); const dom = new JSDOM(html, { url: B + path, runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc, beforeParse(w) { w.fetch = (u, o) => fetch(new URL(u, B), o); w.scrollTo = () => {}; if (token) w.localStorage.setItem('t', token); w.confirm = () => true; w.prompt = () => 'x@test.com'; } });
   await sleep(700); return dom.window; }
 const txt = w => w.document.querySelector('#app').textContent.replace(/\s+/g, ' ');
 const click = (w, s) => { const el = [...w.document.querySelectorAll('button,a,.click,.kpi')].find(e => e.textContent.includes(s)); if (!el) throw new Error('no element: ' + s); el.click(); };
