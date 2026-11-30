@@ -684,5 +684,6 @@ r = await call('POST', '/me/delete', { password: P.password }, DT); ok('account 
 ok('account and data gone', (await db.query("select 1 from users where email='del@test.com'")).rowCount === 0 && (await db.query("select 1 from bucks where name='Gone'")).rowCount === 0);
 r = await call('GET', '/me', null, DT); ok('deleted account token no longer works', r.s === 401 || r.s === 403, r.s);
 r = await call('POST', '/me/delete', { password: 'adminpass12' }, AD); ok('staff cannot self-delete', r.s === 403, r);
+r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt served', r.status === 200 && lt.startsWith('# Deer Ager') && lt.includes('/deer-aging-guide'), r.status);
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
