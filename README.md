@@ -133,3 +133,6 @@ See [docs/PCI.md](docs/PCI.md): SAQ A scope (all card entry happens on Stripe-ho
 
 ## Business plan tab
 Admin → Business plan: executive summary, market (USFWS 2022), customers, pricing, competition, go-to-market, a 36-month financial model with editable assumptions and Conservative/Base/Optimistic presets (live prices and AI cost per scan are filled in), unit economics, a phased step-by-step plan with tickable milestones (saved on the server with the date ticked), KPIs and risks. Model: `public/bizplan.js` (unit test `node test/bizplan.mjs`; screen test `test/ui-bizplan.mjs`). The script is only served to admins.
+
+## Trials per plan
+There is no separate "Free trial" plan. Each paid plan has its own **trial days** (0 = no trial) and **trial scans** (0 = unlimited while the trial lasts), set in Admin → Plans (also when adding a plan). The trial is sent to Stripe at checkout for a customer's first subscription, the card is collected up front, and the plan starts automatically when the trial ends. An internal hidden placeholder plan ("No plan (must subscribe)") only marks people who have not subscribed yet.

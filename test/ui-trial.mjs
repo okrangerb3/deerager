@@ -1,0 +1,17 @@
+import { createRequire } from 'module'; const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const BASE = process.env.BASE || 'http://localhost:3000'; let fails = 0; const ok = (n, c, d) => { console.log((c ? 'PASS ' : 'FAIL ') + n, c ? '' : JSON.stringify(d)); if (!c) fails++; };
+const AD = (await (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@test.com', password: 'adminpass12' }) })).json()).token;
+const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 420, height: 900 } })).newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
+await p.goto(BASE); await p.evaluate(t => localStorage.setItem('t', t), AD); await p.reload(); await p.waitForSelector('nav');
+await p.evaluate(() => setTab('plans')); await p.waitForSelector('#pnannual');
+const tx = await p.textContent('#adm'); ok('no Free trial plan card in admin', !/Always on|\(trial\)/.test(tx), tx.slice(0, 200));
+ok('trial days and scans are editable on a paid plan', await p.isEnabled('#pdannual') && await p.isEnabled('#psannual'));
+await p.fill('#pdannual', '3'); await p.fill('#psannual', '0'); await p.click('button[onclick="savePlan(\'annual\')"]'); await p.waitForTimeout(600);
+const pl = await (await fetch(BASE + '/api/plans')).json(), an = pl.find(x => x.id === 'annual'); ok('saved: 3 days, unlimited scans', an.trial_days === 3 && an.trial_scans === 0, an);
+await p.evaluate(() => { S.me = null; ls.set('t', ''); }); await p.evaluate(() => localStorage.removeItem('t')); await p.goto(BASE); await p.waitForSelector('#plist .card'); ok('home pricing shows the plan trial', (await p.textContent('#plist')).includes('3-day free trial'));
+await p.evaluate(async () => { S.plans = await api('/plans'); SU.step = 2; SU.plan = 'annual'; S.view = 'signup'; draw(); }); ok('signup step 2 shows the trial for the chosen plan', (await p.textContent('#app')).includes('3-day free trial'));
+await p.evaluate(async t => { SU.plan = 'annual'; }, 0);
+await fetch(BASE + '/api/admin/plans/annual', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + AD }, body: JSON.stringify({ trial_days: 0, trial_scans: 0 }) });
+await p.evaluate(async () => { S.plans = await api('/plans'); draw(); }); const t2 = await p.textContent('#app'); ok('no trial wording when the plan has none', !t2.includes('free trial.') && t2.includes('today.'), t2.slice(0, 300));
+await fetch(BASE + '/api/admin/plans/annual', { method: 'PUT', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + AD }, body: JSON.stringify({ trial_days: 1, trial_scans: 3 }) });
+ok('no js errors', errs.length === 0, errs); await b.close(); process.exit(fails ? 1 : 0);

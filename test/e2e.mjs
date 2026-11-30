@@ -46,7 +46,7 @@ ok('webhook with bad signature rejected', (await hook('customer.subscription.cre
 const aid = await uid('a@test.com');
 ok('webhook trial start accepted', (await hook('customer.subscription.created', sub(aid, 'cus_A', 'trialing', 'price_annual'))).status === 200);
 r = await call('GET', '/me', null, A); ok('trialing annual: ready, can scan, lifetime data', r.j.stage === 'ready' && r.j.can_scan && r.j.plan_id === 'annual' && r.j.lifetime_data === true && r.j.sub_status === 'trialing', r.j);
-r = await call('GET', '/plans'); ok('trial is 1 day by default', r.j.find(p => p.id === 'trial').trial_days === 1, r.j);
+r = await call('GET', '/plans'); ok('no free-trial plan is listed any more', !r.j.some(p => p.id === 'trial'), r.j); ok('paid plans carry their own trial (1 day, 3 scans by default)', r.j.filter(p => p.interval).every(p => p.trial_days === 1 && p.trial_scans === 3), r.j);
 ok('trial-started email logged', (await db.query("select 1 from email_log where to_addr='a@test.com' and kind='billing'")).rowCount >= 1);
 // --- bucks + scans + model comparison
 r = await call('POST', '/bucks', { name: '' }, A); ok('buck needs a name', r.s === 400, r);
@@ -59,6 +59,9 @@ r = await call('GET', '/bucks/' + bid, null, A); ok('scan attached to buck', r.j
 r = await call('POST', '/scans', scanForm('bc'), A); ok('unusable photos flagged with what to fix', r.j.needs_more_photos === true && r.j.flags.missing.length > 0, r.j);
 r = await call('GET', '/me', null, A); ok('unusable scan did not burn a trial scan', r.j.scans_used === 1, r.j.scans_used);
 await call('POST', '/scans', scanForm('jaw', bid), A); await call('POST', '/scans', scanForm('jaw', bid), A); r = await call('POST', '/scans', scanForm('jaw', bid), A); ok('trial scan limit enforced', r.s === 402 && r.j.error === 'subscription_required', r);
+await call('PUT', '/admin/plans/annual', { trial_scans: 0 }, AD); r = await call('GET', '/me', null, A); ok('trial scans 0 = unlimited while trialing', r.j.can_scan === true, r.j); await call('PUT', '/admin/plans/annual', { trial_scans: 3 }, AD); r = await call('GET', '/me', null, A); ok('trial scan limit back on', r.j.can_scan === false, r.j);
+r = await call('POST', '/admin/plans', { name: 'Trial Test', price_cents: 999, interval: 'month', trial_days: 7, trial_scans: 5 }, AD); ok('plan created with a trial', r.s === 200, r); r = await call('GET', '/plans'); ok('new plan shows 7 days / 5 scans', r.j.some(p => p.name === 'Trial Test' && p.trial_days === 7 && p.trial_scans === 5), r.j); await call('PUT', '/admin/plans/' + r.j.find(p => p.name === 'Trial Test').id, { trial_days: 0, trial_scans: 0 }, AD); r = await call('GET', '/plans'); ok('trial can be turned off on a plan', r.j.find(p => p.name === 'Trial Test').trial_days === 0, r.j); await call('DELETE', '/admin/plans/' + r.j.find(p => p.name === 'Trial Test').id, null, AD);
+r = await call('GET', '/admin/plans', null, AD); ok('trial placeholder is off sale and renamed', r.j.find(p => p.id === 'trial').active === false && /must subscribe/.test(r.j.find(p => p.id === 'trial').name), r.j.find(p => p.id === 'trial'));
 await hook('customer.subscription.updated', sub(aid, 'cus_A', 'active', 'price_annual')); r = await call('GET', '/me', null, A); ok('trial converts to active, scanning resumes', r.j.can_scan === true && r.j.sub_status === 'active', r.j);
 // ---- hunter says the result is wrong: known age + free retake
 { let f = new FormData(); f.append('mode', 'jaw'); f.append('buck_name', 'Old Timer'); f.append('photos', jpg(), 'a.jpg'); r = await call('POST', '/scans', f, A);
