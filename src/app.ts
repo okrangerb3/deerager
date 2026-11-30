@@ -5,7 +5,7 @@ const env = process.env;
 const asset = (n: string) => Bun.file(new URL('../public/' + n, import.meta.url)).text();
 const sha1 = (s: string) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 10);
 const APPJS = await asset('app.js'), APPCSS = await asset('app.css'); // the page's script and styles are separate cached files so the HTML itself is mostly readable text
-const HTML = (await asset('index.html')).replace('"/app.js"', `"/app.js?v=${sha1(APPJS)}"`).replace('"/app.css"', `"/app.css?v=${sha1(APPCSS)}"`), LOGO = await asset('logo.svg'), LOGOFULL = await asset('logo-full.svg');
+const HTML = (await asset('index.html')).replaceAll('"/app.js"', `"/app.js?v=${sha1(APPJS)}"`).replace('"/app.css"', `"/app.css?v=${sha1(APPCSS)}"`), LOGO = await asset('logo.svg'), LOGOFULL = await asset('logo-full.svg');
 
 // ---------- database, settings, schema
 const db = new pg.Pool({ connectionString: env.DATABASE_URL, max: 10 });
