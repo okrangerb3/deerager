@@ -491,6 +491,7 @@ async function ingest(c: any, u: any, x: any = {}): Promise<any> {
   const f: any = await c.req.parseBody({ all: true }), mode = x.mode || f.mode, files = [].concat(f.photos || []);
   if (!canScan(u) && !(f.retake_of && ACTIVE.includes(u.sub_status))) return c.json({ error: 'subscription_required' }, 402); // a free retake is allowed even when trial scans are used up
   if (!['jaw', 'deer', 'bc'].includes(mode) || (!files.length && !f.reuse_scan) || files.length > 8) return c.json({ error: 'invalid_input' }, 400);
+  if ((f.reuse_scan || f.retake_of) && mode === 'jaw') { const [rs] = await q('select buck_id from scans where id=$1 and user_id=$2', [f.reuse_scan || f.retake_of, u.id]); if (rs?.buck_id && await bioAged(rs.buck_id)) return c.json({ error: 'already_aged' }, 409); }
   if (!f.retake_of && !x.mode && (await limitError(u, true, false))) return c.json({ error: 'scan_limit' }, 403);
   let reuseOf: string | null = null;
   const dfiles = mode === 'jaw' ? ([] as any[]).concat(f.deer_photos || []) : []; // optional photos of the live deer, jaw scans only
@@ -526,9 +527,10 @@ async function ingest(c: any, u: any, x: any = {}): Promise<any> {
   return { scan: r.scan, out: { ...(await report(r.scan)), buck_id: buck?.id || null, deer_photos: dstored.length, free_retake: !!retake, needs_more_photos: r.needs_more, storage_down: storageDown } };
 }
 // Pull every earlier jaw scan of a deer together: all their photos (newest first, up to 8) plus saved deer photos, re-run through the current analysis. Free, and replaces the earlier scans in the age case.
+const bioAged = async (buckId: any) => !!buckId && (await q("select 1 from consults where buck_id=$1 and kind='age' and status='answered' limit 1", [buckId])).length > 0;
 async function rollupBuck(u: any, buckId: string, background = false, opt: any = {}): Promise<any> {
   const smode = opt.mode === 'deer' ? 'deer' : 'jaw';
-  const [buck] = await q('select id from bucks where id=$1 and user_id=$2', [buckId, u.id]); if (!buck) return { error: 'not_found' };
+  const [buck] = await q('select id from bucks where id=$1 and user_id=$2', [buckId, u.id]); if (!buck) return { error: 'not_found' }; if (await bioAged(buck.id)) return { error: 'already_aged' };
   const ph = opt.saved ? await q("select s3_key,bytes,null sha from buck_photos where buck_id=$1 order by created_at desc limit 8", [buck.id]) : await q("select p.s3_key,p.bytes,p.sha from photos p join scans s on s.id=p.scan_id where s.buck_id=$1 and s.mode='jaw' order by s.created_at desc,p.slot", [buck.id]); // 'saved' = he has photos in his log but no scan yet
   const seen = new Set<string>(), imgs: any[] = [], stored: any[] = [];
   for (const p of ph as any[]) { if (imgs.length >= 8 || seen.has(p.s3_key)) continue; seen.add(p.s3_key); try { imgs.push({ mime: 'image/jpeg', b64: Buffer.from(await s3.file(p.s3_key).arrayBuffer()).toString('base64') }); stored.push(p); } catch (e: any) { console.error('rollup read failed', e.message); } }
@@ -546,7 +548,7 @@ async function rollupBuck(u: any, buckId: string, background = false, opt: any =
   return { scan: r.scan, out: { ...(await report(r.scan)), buck_id: buck.id, photos_used: jawN, deer_photos: nf } };
 }
 app.post('/api/bucks/:id/rerun', auth, gate, async c => { const u = c.get('user'); if (!ACTIVE.includes(u.sub_status) && !STAFF(u)) return c.json({ error: 'subscription_required' }, 402);
-  const bd = await c.req.json().catch(() => ({})), r = await rollupBuck(u, c.req.param('id'), true, { mode: bd.mode, saved: !!bd.saved }); if (r.error) return r.error === 'not_found' ? c.json({ error: 'not_found' }, 404) : r.error === 'no_photos' ? c.json({ error: 'no_photos' }, 400) : fail(c, r, r.scan_id); return c.json({ id: r.scan_id, pending: true, buck_id: c.req.param('id') }, 202); });
+  const bd = await c.req.json().catch(() => ({})), r = await rollupBuck(u, c.req.param('id'), true, { mode: bd.mode, saved: !!bd.saved }); if (r.error) return r.error === 'not_found' ? c.json({ error: 'not_found' }, 404) : r.error === 'no_photos' ? c.json({ error: 'no_photos' }, 400) : r.error === 'already_aged' ? c.json({ error: 'already_aged' }, 409) : fail(c, r, r.scan_id); return c.json({ id: r.scan_id, pending: true, buck_id: c.req.param('id') }, 202); });
 app.post('/api/scans', auth, async c => { const r = await ingest(c, c.get('user')); return r instanceof Response ? r : c.json(r.out); });
 app.post('/api/scans/:id/reanalyze', auth, gate, async c => { const u = c.get('user'), s = await mine(c); if (!s) return c.json({ error: 'not_found' }, 404); if (!canScan(u)) return c.json({ error: 'subscription_required' }, 402);
   const ph = await q('select s3_key from photos where scan_id=$1 order by slot', [s.id]); if (!ph.length) return c.json({ error: 'no_photos' }, 400);
@@ -1042,7 +1044,7 @@ A.post('/rerun-all', async c => { if (RERUN.running) return c.json({ error: 'alr
   const recalc = await recalcAll().catch(() => ({ scans: 0, runs: 0 }));
   const deer = await q("select b.id,b.name,b.user_id from bucks b where exists(select 1 from scans s where s.buck_id=b.id and s.mode='jaw' and s.flags->>'pending' is null) and not exists(select 1 from scans s where s.buck_id=b.id and s.rollup and s.created_at>now()-interval '1 hour') order by b.created_at");
   Object.assign(RERUN, { running: true, total: deer.length, done: 0, failed: 0, current: '', started: new Date().toISOString(), finished: null });
-  (async () => { for (const d of deer as any[]) { RERUN.current = d.name; try { const [u] = await q('select * from users where id=$1', [d.user_id]); const r: any = await rollupBuck(u, d.id); if (r.error) RERUN.failed++; } catch (e: any) { console.error('rerun-all', d.name, e.message); RERUN.failed++; } RERUN.done++; }
+  (async () => { for (const d of deer as any[]) { RERUN.current = d.name; try { const [u] = await q('select * from users where id=$1', [d.user_id]); const r: any = await rollupBuck(u, d.id); if (r.error && r.error !== 'already_aged') RERUN.failed++; } catch (e: any) { console.error('rerun-all', d.name, e.message); RERUN.failed++; } RERUN.done++; }
     RERUN.running = false; RERUN.current = ''; RERUN.finished = new Date().toISOString(); })();
   return c.json({ ok: true, total: deer.length, updated_reports: recalc.scans }); });
 A.get('/costs', async c => { const days = Math.min(Math.max(+(c.req.query('days') || 30), 1), 365), pr = await prices(), stGb = +((await getSetting('cost_storage_gb')) || 0.015), budget = +((await getSetting('cost_budget')) || 0);

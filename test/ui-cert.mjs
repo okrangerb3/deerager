@@ -14,6 +14,9 @@ ok('age button is greyed out once aged', await p.locator('button:disabled:has-te
 ok('certificate button shown', await p.locator('button:has-text("Certificate")').count() >= 1); await p.evaluate(() => certOpen(S.myConsults.find(x => x.kind === 'age' && x.status === 'answered').id)); await p.waitForSelector('.cert');
 const tx = await p.textContent('.cert'); ok('certificate shows age, deer and number', /Certificate of Age/.test(tx) && /4½ years/.test(tx) && /Cert Buck/.test(tx) && /DA-[0-9A-F]{8}/.test(tx), tx.slice(0, 300));
 await p.evaluate(() => openBuck(S.cert && document.querySelector('.cert') ? S.buck && S.buck.id || '' : '')).catch(() => {});
+await p.evaluate(id => openBuck(id), bid); await p.waitForSelector('text=Printable report');
+const bt = await p.textContent('main'); ok('deer page has report and certificate buttons at the top', /Printable report/.test(bt) && /View certificate/.test(bt), bt.slice(0, 200));
+ok('no rescan or re-analyze on an aged deer', !/Rescan jawbone/.test(bt) && !/Re-analyze/.test(bt) && !/Pull all his scans/.test(bt));
 await p.evaluate(() => go('home'));
 const adm = (await (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@test.com', password: 'adminpass12' }) })).json()).token, cid = (await db.query("select id from consults where answer_notes like 'Biologist age report%Clean%' order by created_at desc limit 1")).rows[0].id;
 const ar = await fetch(BASE + '/api/admin/consults/' + cid + '/certificate', { headers: { authorization: 'Bearer ' + adm } }); ok('admin can open any certificate', ar.status === 200 && (await ar.json()).age === '4.5');
