@@ -35,7 +35,6 @@ Each buck has a one-page data sheet (buck photo in the upper right, name, points
 4. Sign in → **Admin > Settings**: paste the Stripe secret key, click *Test connection*, then *Create webhook automatically*; add the Resend key (or set `RESEND_API_KEY` in Railway) and sender (e.g. `Deer Ager <noreply@deerager.com>`), then *Send test*. Verify the domain in Resend (4 DNS records at your registrar) so mail is delivered. Use matching Stripe keys: test publishable + test secret, or live + live.
 5. **Admin > Plans** sets trial length and prices; the Stripe price is created on first checkout (a price change creates a new one).
 
-Single-file alternative (no GitHub): `node build.mjs` writes `dist/index.tsx`, a self-contained file that can run as a Railway Function.
 
 ## Analytics, SEO and storage
 First-party, cookie-free analytics (Admin > Analytics): visitors, sources (referrer and ?utm_source=), pages/steps, devices, signups and conversions; no IPs are stored. The landing page is prerendered with title, description, canonical, Open Graph and FAQ/SoftwareApplication schema; `/robots.txt` and `/sitemap.xml` are served. Submit the sitemap in Google Search Console. Photos are re-encoded in the browser (strips GPS/EXIF), stored content-addressed in the bucket, saved before analysis so a failed analysis can be retried, and deleted with their scan. Admin > Settings > System check tests storage, Stripe, email and AI keys.
