@@ -1092,6 +1092,11 @@ A.post('/rerun-all', async c => { if (RERUN.running) return c.json({ error: 'alr
   (async () => { for (const d of deer as any[]) { RERUN.current = d.name; try { const [u] = await q('select * from users where id=$1', [d.user_id]); const r: any = await rollupBuck(u, d.id); if (r.error && r.error !== 'already_aged') RERUN.failed++; } catch (e: any) { console.error('rerun-all', d.name, e.message); RERUN.failed++; } RERUN.done++; }
     RERUN.running = false; RERUN.current = ''; RERUN.finished = new Date().toISOString(); })();
   return c.json({ ok: true, total: deer.length, updated_reports: recalc.scans }); });
+// business plan tab: the script is served only to admins (through the API) and the ticked milestones are saved on the server so they follow the admin to any device
+A.get('/bizplan', async c => { let done: any = {}; try { done = JSON.parse((await getSetting('bizplan_done')) || '{}'); } catch {} return c.json({ js: await asset('bizplan.js'), done }); });
+A.put('/bizplan/progress', async c => { const b = await c.req.json().catch(() => ({})), id = String(b.id || ''); if (!/^p\d[a-z]$/.test(id)) return c.json({ error: 'invalid_input' }, 400);
+  let done: any = {}; try { done = JSON.parse((await getSetting('bizplan_done')) || '{}'); } catch {} if (b.done) done[id] = new Date().toISOString(); else delete done[id];
+  await setSetting('bizplan_done', JSON.stringify(done), c.get('user').id); return c.json({ ok: true, done: done[id] || null }); });
 A.get('/costs', async c => { const days = Math.min(Math.max(+(c.req.query('days') || 30), 1), 365), pr = await prices(), stGb = +((await getSetting('cost_storage_gb')) || 0.015), budget = +((await getSetting('cost_budget')) || 0);
   const used = await q("select distinct model from model_runs where model is not null"); const priced: any = {}; for (const m of used as any[]) priced[m.model] = pr[m.model] || null;
   const tot = (await q("select count(*)::int runs,count(*) filter (where cost_usd is not null)::int tracked,count(distinct scan_id)::int scans,coalesce(sum(cost_usd),0)::float cost,coalesce(sum(in_tokens),0)::bigint in_tok,coalesce(sum(out_tokens),0)::bigint out_tok from model_runs where truth_class is null and created_at>now()-($1||' days')::interval", [String(days)]))[0];

@@ -657,5 +657,11 @@ await signup('lock@test.com'); for (let i = 0; i < 10; i++) r = await call('POST
 r = await call('POST', '/login', { email: 'lock@test.com', password: P.password }); ok('account locked after 10 failures', r.s === 423 && r.j.error === 'account_locked', r);
 await db.query("update users set locked_until=null where email='lock@test.com'"); r = await call('POST', '/login', { email: 'lock@test.com', password: P.password }); ok('unlocked account signs in', r.s === 200, r);
 await db.query("update users set address='' where email='lock@test.com'"); r = await call('POST', '/billing/checkout', { plan: 'annual' }, r.j.token); ok('checkout blocked until profile complete', r.s === 409 && r.j.error === 'profile_incomplete', r);
+// --- business plan tab: admin only, milestone ticks are saved
+r = await call('GET', '/admin/bizplan', null, A); ok('business plan hidden from members', r.s === 403, r);
+r = await call('GET', '/admin/bizplan', null, AD); ok('admin gets the plan script', r.s === 200 && r.j.js.includes('BIZ'), r.s);
+r = await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: true }, AD); ok('milestone ticked', r.s === 200 && r.j.done, r);
+r = await call('GET', '/admin/bizplan', null, AD); ok('tick is remembered', !!r.j.done.p1b, r.j);
+await call('PUT', '/admin/bizplan/progress', { id: 'p1b', done: false }, AD); r = await call('GET', '/admin/bizplan', null, AD); ok('tick can be removed', !r.j.done.p1b, r.j);
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);

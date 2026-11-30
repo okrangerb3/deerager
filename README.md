@@ -130,3 +130,6 @@ Biologist age certificate: when a biologist answers an age request, the deer's c
 
 ## PCI compliance
 See [docs/PCI.md](docs/PCI.md): SAQ A scope (all card entry happens on Stripe-hosted pages), controls the code enforces, and the owner checklist.
+
+## Business plan tab
+Admin → Business plan: executive summary, market (USFWS 2022), customers, pricing, competition, go-to-market, a 36-month financial model with editable assumptions and Conservative/Base/Optimistic presets (live prices and AI cost per scan are filled in), unit economics, a phased step-by-step plan with tickable milestones (saved on the server with the date ticked), KPIs and risks. Model: `public/bizplan.js` (unit test `node test/bizplan.mjs`; screen test `test/ui-bizplan.mjs`). The script is only served to admins.
