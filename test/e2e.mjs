@@ -151,6 +151,14 @@ r = await call('POST', '/admin/models/test', null, AD); ok('admin model connecti
   r = await call('GET', '/consults/' + idA + '/certificate', null, AD); ok('certificate is private to the hunter', r.s === 404, r);
   r = await call('GET', '/admin/consults/' + idA + '/certificate', null, AD); ok('admin can view any certificate', r.s === 200 && r.j.age === '4.5', r); r = await call('GET', '/admin/consults/' + idA + '/certificate', null, A); ok('hunters cannot use the admin route', r.s === 403, r.s);
   r = await call('GET', '/consults/' + idC + '/certificate', null, A); ok('a question reply has no certificate', r.s === 404, r);
+  // a hunter whose plan is not active (trial ended, nothing paid) cannot view biologist results until they subscribe
+  const prev = (await db.query('select sub_status,lifetime_data from users where id=$1', [aid])).rows[0]; await db.query("update users set sub_status='canceled',lifetime_data=false where id=$1", [aid]);
+  r = await call('GET', '/consults', null, A); ok('locked member cannot list biologist results', r.s === 403 && r.j.error === 'data_locked', r);
+  r = await call('GET', '/consults/' + idA + '/certificate', null, A); ok('locked member cannot open the certificate', r.s === 403, r);
+  r = await call('GET', '/bucks/' + cb + '/consults', null, A); ok('locked member cannot see consults on a deer', r.s === 403, r);
+  r = await call('GET', '/me', null, A); ok('locked member is told a result is waiting', r.j.bio_results_waiting >= 1 && r.j.data_locked === true, r.j);
+  await db.query('update users set sub_status=$2,lifetime_data=$3 where id=$1', [aid, prev.sub_status, prev.lifetime_data]);
+  r = await call('GET', '/consults/' + idA + '/certificate', null, A); ok('result unlocks once the plan is active', r.s === 200, r.s);
   r = await call('POST', '/bucks/' + cb + '/rerun', {}, A); ok('no re-analysis once a biologist aged the deer', r.s === 409 && r.j.error === 'already_aged', r);
   { const f2 = new FormData(); f2.append('mode', 'jaw'); f2.append('buck_id', cb); f2.append('photos', jpg(), 'a.jpg'); r = await call('POST', '/scans', f2, A); const sj = (await call('GET', '/bucks/' + cb, null, A)).j.scan_list.find(x => x.mode === 'jaw'); if (sj) { const f3 = new FormData(); f3.append('mode', 'jaw'); f3.append('buck_id', cb); f3.append('reuse_scan', sj.id); f3.append('photos', jpg(), 'a.jpg'); r = await call('POST', '/scans', f3, A); ok('no rescan once aged', r.s === 409 && r.j.error === 'already_aged', r); } }
   r = await call('GET', '/consults', null, AD); ok('other users do not see them', r.s === 200 && !r.j.some(x => x.buck_id === cb), r.j);
