@@ -698,5 +698,29 @@ ok('account and data gone', (await db.query("select 1 from users where email='de
 r = await call('GET', '/me', null, DT); ok('deleted account token no longer works', r.s === 401 || r.s === 403, r.s);
 r = await call('POST', '/me/delete', { password: 'adminpass12' }, AD); ok('staff cannot self-delete', r.s === 403, r);
 r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt served', r.status === 200 && lt.startsWith('# Deer Ager') && lt.includes('/deer-aging-guide'), r.status);
+// ---- accounting
+{ const Y = new Date().getFullYear(), d0 = Y + '-03-10';
+  await db.query("delete from stripe_txn"); await db.query("delete from ledger");
+  const tx = (id, type, cat, amount, fee) => db.query("insert into stripe_txn(id,created,type,cat,amount,fee,net,description) values($1,$2,$3,$4,$5,$6,$7,'t')", [id, d0 + 'T12:00:00Z', type, cat, amount, fee, amount - fee]);
+  await tx('t1', 'charge', 'subscription', 9900, 317); await tx('t2', 'charge', 'consult', 1500, 74); await tx('t3', 'refund', 'refund', -1500, 0); await tx('t4', 'transfer', 'biologist_payout', -1050, 0); await tx('t5', 'payout', 'bank_payout', -5000, 0);
+  r = await call('GET', '/admin/accounting', null, A); ok('members cannot see the books', r.s === 403, r.s);
+  r = await call('PUT', '/admin/accounting/config', { owners: ['Brent', 'Partner'], reserve_pct: 25 }, AD); ok('owners and tax reserve saved', r.s === 200 && r.j.owners.length === 2 && r.j.reserve_pct === 25, r);
+  r = await call('PUT', '/admin/accounting/config', { reserve_pct: 99 }, AD); ok('silly reserve rejected', r.s === 400, r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'expense', at: d0, amount: 20, vendor: 'Railway', category: 'Hosting' }, AD); ok('expense added', r.s === 200, r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'distribution', at: d0, amount: 100 }, AD); ok('distribution needs an owner', r.s === 400 && r.j.error === 'pick_owner', r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'distribution', at: d0, amount: 100, owner: 'Brent' }, AD); ok('distribution added', r.s === 200, r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'guaranteed_payment', at: d0, amount: 50, owner: 'Partner' }, AD); ok('guaranteed payment added', r.s === 200, r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'expense', at: 'nope', amount: 5 }, AD); ok('bad date rejected', r.s === 400, r);
+  r = await call('POST', '/admin/accounting/ledger', { kind: 'expense', at: d0, amount: -5 }, AD); ok('negative amount rejected', r.s === 400, r);
+  r = await call('GET', '/admin/accounting?year=' + Y, null, AD); const tt = r.j.totals;
+  ok('revenue = subscriptions + consults', r.s === 200 && tt.subscription === 9900 && tt.consult === 1500 && tt.revenue === 11400, tt);
+  ok('net = revenue - refunds - fees - biologists - expenses', tt.refunds === 1500 && tt.fees === 391 && tt.bio_payouts === 1050 && tt.expenses === 2000 && tt.net === 11400 - 1500 - 391 - 1050 - 2000, tt);
+  ok('bank payouts are not an expense', tt.bank_payouts === 5000, tt);
+  ok('owner pay tracked per owner, distributions not deducted', r.j.owners.Brent.distribution === 10000 && r.j.owners.Partner.guaranteed_payment === 5000 && r.j.guaranteed_payments === 5000 && r.j.taxable_estimate === tt.net - 5000, r.j.owners);
+  ok('tax reserve uses the saved percentage', r.j.tax_reserve === Math.round((tt.net - 5000) * 0.25), r.j.tax_reserve);
+  r = await fetch(BASE + '/api/admin/accounting/export.csv?year=' + Y, { headers: { authorization: 'Bearer ' + AD } }); const csv = await r.text(); ok('CSV export has stripe and ledger rows', r.status === 200 && /text\/csv/.test(r.headers.get('content-type')) && csv.includes('subscription') && csv.includes('Railway'), csv.slice(0, 200));
+  r = await call('GET', '/admin/accounting/ledger?year=' + Y, null, AD); const eid = r.j.find(x => x.vendor === 'Railway').id; r = await call('DELETE', '/admin/accounting/ledger/' + eid, null, AD); r = await call('GET', '/admin/accounting?year=' + Y, null, AD); ok('ledger entry deleted and totals follow', r.j.totals.expenses === 0, r.j.totals);
+  r = await call('POST', '/admin/accounting/sync', null, AD); ok('sync fails cleanly with a fake Stripe key', r.s === 400, r);
+}
 hs.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);

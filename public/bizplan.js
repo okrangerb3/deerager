@@ -66,6 +66,12 @@
       ['p1i', 'Get written permission for every testimonial and photo, and have the attorney check "certified age" and accuracy wording before it goes on the site or in ads'],
       ['p1j', 'NSF Seed Fund: take the Project Suitability Assessment, finish the four-section Project Pitch (Admin > Business plan, section 11), and have a biologist or advisor review it'],
       ['p1k', 'NSF Seed Fund: line up a wildlife biologist or ML advisor, 2 or 3 letters of support (agency, check station, cementum lab), then submit the Project Pitch and watch for the 1 to 2 month reply'],
+      ['p1l', 'Form the LLC (two members): operating agreement with ownership percentages, profit split, who can sign and spend, and what happens if an owner leaves; get the EIN'],
+      ['p1m', 'Open the business checking account, add it in Stripe as the payout destination, and set automatic payouts (Stripe → Settings → Bank accounts and payouts)'],
+      ['p1n', 'Get a business card or debit card and move every vendor onto it (Railway, Resend, OpenAI, Anthropic, Gemini, domain, Apple $99/yr, Google Play $25 once); pay anything else by ACH from the bank'],
+      ['p1o', 'Hire a CPA: confirm partnership taxation (Form 1065 and a K-1 per owner), whether an S-corp election makes sense once profit is steady, quarterly estimates and the tax reserve % in Admin → Accounting'],
+      ['p1p', 'Set owner pay: distributions per ownership percentage, plus a guaranteed payment for any owner paid for their work; pay owners only by transfer from the business bank account, never from the Stripe balance'],
+      ['p1q', 'Monthly close: press Sync in Admin → Accounting, enter vendor bills, check the Stripe balance covers biologists owed, move the tax reserve aside, then download the CSV for the CPA'],
       ['p1g', 'GATE 1: only keep spending on growth if accuracy meets your bar; otherwise fix the model first'] ] },
     { id: 'p2', t: 'Phase 2 · Mar to Jun 2027 · Build the engine (quiet season)', why: 'Traffic is low in spring. Use it to build the assets and partners that pay off at season.', items: [
       ['p2a', 'Publish 20+ SEO pages: state-by-state aging guides, "how old is my buck", Boone & Crockett scoring, tooth wear charts'],
