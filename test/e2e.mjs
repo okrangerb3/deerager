@@ -6,8 +6,8 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex'), stripe = n
 let fails = 0; const ok = (n, c, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : '  ' + JSON.stringify(x))); if (!c) fails++; };
 const call = async (m, p, body, tok) => { const h = {}; if (tok) h.authorization = 'Bearer ' + tok; let b; if (body instanceof FormData) b = body; else if (body != null) { h['content-type'] = 'application/json'; b = JSON.stringify(body); }
   const r = await fetch(BASE + '/api' + p, { method: m, headers: h, body: b, redirect: 'manual' }); return { s: r.status, j: await r.json().catch(() => ({})), r }; };
-const jpg = () => new Blob([Buffer.from('/9j/4AAQSkZJRg==', 'base64')], { type: 'image/jpeg' });
-const scanForm = (mode, buck) => { const f = new FormData(); f.append('mode', mode); if (buck) f.append('buck_id', buck); for (let i = 0; i < 2; i++) f.append('photos', jpg(), 'a.jpg'); return f; };
+const jpg = (fixed) => new Blob([Buffer.concat([Buffer.from('/9j/4AAQSkZJRg==', 'base64'), fixed || crypto.randomBytes(8)])], { type: 'image/jpeg' });
+const scanForm = (mode, buck) => { const one = jpg(), f = new FormData(); f.append('mode', mode); if (buck) f.append('buck_id', buck); for (let i = 0; i < 2; i++) f.append('photos', one, 'a.jpg'); return f; };
 const hook = async (type, obj, sig = true) => { const payload = JSON.stringify({ id: 'evt_' + crypto.randomUUID(), type, data: { object: obj } }); return fetch(BASE + '/api/webhooks/stripe', { method: 'POST', headers: { 'stripe-signature': sig ? stripe.webhooks.generateTestHeaderString({ payload, secret: WH }) : 't=1,v1=bad', 'content-type': 'application/json' }, body: payload }); };
 const sub = (uid, cust, status, price, extra = {}) => ({ id: 'sub_' + cust, customer: cust, status, metadata: { uid }, cancel_at_period_end: false, current_period_end: Math.floor(Date.now() / 1000) + 864000, items: { data: [{ price: { id: price } }] }, ...extra });
 const P = { first_name: 'Brent', last_name: 'Hunter', address: '1 Deer Rd', city: 'Dallas', state: 'tx', zip: '75201', phone: '(214) 555-0101', password: 'correct-horse-9' };
@@ -707,6 +707,66 @@ r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt ser
   ok('asks for the specific extra photo', r.j.flags.missing.includes('A photo of the top of the molars'), r.j.flags);
   r = await call('GET', '/me', null, A); ok('provisional guess does not use a scan', r.j.scans_used === used0, r.j.scans_used);
   await db.query("delete from settings where key='mock_prov'"); await db.query('update users set scans_used=$2,sub_status=$3,lifetime_data=$4 where id=$1', [aid, u0.scans_used, u0.sub_status, u0.lifetime_data]); }
+// ---- caps: identical photos are not re-run, uploads per hour/day, re-runs per deer and per scan
+{ const [u0] = (await db.query('select scans_used,sub_status,lifetime_data from users where id=$1', [aid])).rows; await db.query("update users set scans_used=0,sub_status='active',lifetime_data=true where id=$1", [aid]);
+  r = await call('POST', '/bucks', { name: 'Cap Buck' }, A); const kb = r.j.id; const fixed = Buffer.from('same-photo-bytes-1234');
+  const same = () => { const f = new FormData(); f.append('mode', 'jaw'); f.append('buck_id', kb); f.append('photos', jpg(fixed), 'a.jpg'); return f; };
+  r = await call('POST', '/scans', same(), A); const first = r.j.id; ok('first upload is analyzed', r.s === 200 && !r.j.duplicate && !!first, r);
+  r = await call('GET', '/me', null, A); const used1 = r.j.scans_used; const n1 = (await db.query('select count(*)::int n from scans where buck_id=$1', [kb])).rows[0].n;
+  r = await call('POST', '/scans', same(), A); ok('same photos again return the earlier result, flagged duplicate', r.s === 200 && r.j.duplicate === true && r.j.id === first, r);
+  r = await call('GET', '/me', null, A); ok('duplicate upload uses no scan', r.j.scans_used === used1, r.j.scans_used);
+  ok('duplicate upload creates no new scan row (no AI run)', (await db.query('select count(*)::int n from scans where buck_id=$1', [kb])).rows[0].n === n1);
+  r = await call('POST', '/scans', scanForm('jaw', kb), A); ok('different photos are analyzed normally', r.s === 200 && !r.j.duplicate, r);
+  // re-running a deer with no new photos
+  r = await call('POST', '/bucks/' + kb + '/rerun', {}, A); ok('re-run with new photos since the last rollup is accepted', r.s === 202, r); await new Promise(z => setTimeout(z, 1500));
+  r = await call('POST', '/bucks/' + kb + '/rerun', {}, A); ok('re-run again with nothing new is refused', r.s === 409 && r.j.error === 'nothing_new', r);
+  // reanalyze limit: a finished scan can be re-read twice
+  await call('POST', '/scans/' + first + '/reanalyze', null, A); await call('POST', '/scans/' + first + '/reanalyze', null, A); r = await call('POST', '/scans/' + first + '/reanalyze', null, A); ok('third re-analyze of one scan is refused', r.s === 429 && r.j.error === 'rerun_limit', r);
+  // hourly cap
+  const have = (await db.query("select count(*)::int n from scans where user_id=$1 and created_at>now()-interval '1 hour'", [aid])).rows[0].n;
+  await db.query("insert into settings(key,value,secret) values('cap_hour',$1,false) on conflict(key) do update set value=$1", [String(have + 1)]);
+  r = await call('POST', '/scans', scanForm('jaw', kb), A); ok('upload under the hourly cap works', r.s === 200, r);
+  r = await call('POST', '/scans', scanForm('jaw', kb), A); ok('upload over the hourly cap is refused', r.s === 429 && r.j.error === 'upload_limit', r);
+  r = await call('POST', '/scans', same(), A); ok('a duplicate still works when capped (it costs nothing)', r.s === 200 && r.j.duplicate === true, r);
+  await db.query("update settings set value='0' where key='cap_hour'"); r = await call('POST', '/scans', scanForm('jaw', kb), A); ok('cap of 0 turns the limit off', r.s === 200, r);
+  r = await call('PUT', '/admin/settings', { cap_hour: 'lots' }, AD); ok('silly cap value rejected', r.s === 400, r); r = await call('PUT', '/admin/settings', { cap_hour: '12', cap_day: '40', cap_rerun: '3' }, AD); ok('admin can set caps', r.s === 200, r);
+  r = await call('GET', '/admin/settings', null, AD); ok('caps are shown back', r.j.cap_hour === '12' && r.j.cap_day === '40', r.j);
+  await db.query("delete from settings where key in ('cap_hour','cap_day','cap_rerun')"); await db.query('update users set scans_used=$2,sub_status=$3,lifetime_data=$4 where id=$1', [aid, u0.scans_used, u0.sub_status, u0.lifetime_data]); }
+// ---- clubs: hunters pick a club from a list, officers approve, only approved hunters are on that club's roster, cull factors
+{ r = await signup('cc1@test.com'); const C1 = r.j.token; await verify('cc1@test.com'); const c1 = await uid('cc1@test.com'); await db.query("update users set sub_status='active',plan_id='club_monthly' where id=$1", [c1]);
+  r = await call('PUT', '/club', { name: 'Cedar Creek Club' }, C1); ok('club one named', r.s === 200, r);
+  r = await signup('cc2@test.com'); const C2 = r.j.token; await verify('cc2@test.com'); const c2 = await uid('cc2@test.com'); await db.query("update users set sub_status='active',plan_id='club_monthly' where id=$1", [c2]);
+  r = await call('PUT', '/club', { name: 'cedar creek club' }, C2); ok('club names must be unique (any case)', r.s === 409 && r.j.error === 'club_name_taken', r);
+  r = await signup('hh1@test.com'); const H1 = r.j.token; await verify('hh1@test.com'); const h1 = await uid('hh1@test.com');
+  r = await signup('hh2@test.com'); const H2 = r.j.token; await verify('hh2@test.com');
+  r = await call('GET', '/clubs', null, H1); ok('hunter sees the club in the dropdown list', r.s === 200 && r.j.some(x => x.id === c1 && x.name === 'Cedar Creek Club'), r.j);
+  ok('a club with no name is not listed', !r.j.some(x => x.id === c2), r.j);
+  r = await call('PUT', '/club', { name: 'Zebra Run Club' }, C2); r = await call('GET', '/clubs', null, H1); ok('a newly named club appears in the list straight away', r.j.some(x => x.id === c2 && x.name === 'Zebra Run Club'), r.j);
+  ok('list is alphabetical', JSON.stringify(r.j.map(x => x.name)) === JSON.stringify([...r.j.map(x => x.name)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))), r.j.map(x => x.name));
+  r = await call('GET', '/clubs'); ok('list needs a login', r.s === 401, r.s);
+  r = await call('POST', '/me/club', { club_id: '00000000-0000-0000-0000-000000000000' }, H1); ok('unknown club refused', r.s === 404, r);
+  r = await call('POST', '/me/club', { club_id: c1 }, C2); ok('a club owner cannot join another club', r.s === 409 && r.j.error === 'owns_club', r);
+  r = await call('POST', '/me/club', { club_id: c1 }, H1); ok('hunter requests to join', r.s === 200 && r.j.status === 'pending', r);
+  r = await call('PUT', '/club/policy', { cull: ['  Spikes at 2.5+  ', 'Spikes at 2.5+', '', ...Array.from({ length: 40 }, (_, i) => 'Factor ' + i)] }, C1); ok('cull factors saved', r.s === 200, r);
+  r = await call('GET', '/club/policy', null, C1); ok('cull list cleaned: trimmed, no duplicates, at most 30', r.j.cull.length === 30 && r.j.cull[0] === 'Spikes at 2.5+' && new Set(r.j.cull).size === 30, r.j.cull.length);
+  await call('PUT', '/club/policy', { cull: ['Spikes at 2.5 or older', 'Fewer than 6 points at 3.5 or older'] }, C1);
+  r = await call('GET', '/club/policy', null, C1); ok('rules save does not wipe cull factors', (await call('PUT', '/club/policy', { rules: { min_age: 3.5 } }, C1)).s === 200 && (await call('GET', '/club/policy', null, C1)).j.cull.length === 2);
+  r = await call('GET', '/me/club', null, H1); ok('pending hunter sees pending and no cull list yet', r.j.club.status === 'pending' && r.j.club.cull.length === 0 && r.j.club.name === 'Cedar Creek Club', r.j);
+  r = await call('GET', '/club', null, C1); ok('officer sees the request but the hunter is not on the roster yet', r.j.requests.length === 1 && r.j.requests[0].id === h1 && !r.j.members.some(m => /hh1|Hunter/i.test(m.email || '')), r.j);
+  r = await call('GET', '/club', null, C2); ok('other clubs never see this hunter', r.j.requests.length === 0 && r.j.members.length === 0, r.j);
+  r = await call('POST', '/club/requests/' + h1 + '/approve', {}, H1); ok('a hunter cannot approve themselves', r.s === 403, r);
+  r = await call('POST', '/club/requests/' + h1 + '/approve', {}, C2); ok('another club cannot approve them', r.s === 404, r);
+  r = await call('POST', '/club/requests/' + h1 + '/approve', {}, C1); ok('officer approves', r.s === 200, r);
+  r = await call('GET', '/club', null, C1); ok('approved hunter is now on the roster, marked joined', r.j.requests.length === 0 && r.j.members.some(m => m.email === 'hh1@test.com' && m.joined === true), r.j.members);
+  r = await call('GET', '/me/club', null, H1); ok('member sees the club cull factors', r.j.club.status === 'active' && r.j.club.cull.length === 2 && r.j.club.cull[0] === 'Spikes at 2.5 or older', r.j);
+  r = await call('POST', '/me/club', { club_id: c2 }, H1); ok('hunter switches club, back to pending', r.s === 200 && r.j.status === 'pending', r);
+  r = await call('GET', '/club', null, C1); ok('old club roster no longer lists them', !r.j.members.some(m => m.email === 'hh1@test.com'), r.j.members);
+  r = await call('GET', '/me/club', null, H1); ok('cull factors hidden again until approved by the new club', r.j.club.name === 'Zebra Run Club' && r.j.club.cull.length === 0, r.j);
+  r = await call('POST', '/me/club', { club_id: c2 }, H2); r = await call('POST', '/club/requests/' + (await uid('hh2@test.com')) + '/decline', {}, C2); ok('officer declines a request', r.s === 200, r);
+  r = await call('GET', '/me/club', null, H2); ok('declined hunter has no club', r.j.club === null, r.j);
+  r = await call('DELETE', '/me/club', null, H1); r = await call('GET', '/me/club', null, H1); ok('hunter can leave', r.j.club === null, r.j);
+  await call('POST', '/me/club', { club_id: c1 }, H1); await call('POST', '/club/requests/' + h1 + '/approve', {}, C1); r = await call('GET', '/club', null, C1); const mid = r.j.members.find(m => m.email === 'hh1@test.com').id;
+  r = await call('DELETE', '/club/members/' + mid, null, C1); r = await call('GET', '/me/club', null, H1); ok('officer removing a joined member ends their membership', r.j.club === null, r.j); }
 // ---- accounting
 { const Y = new Date().getFullYear(), d0 = Y + '-03-10';
   await db.query("delete from stripe_txn"); await db.query("delete from ledger");

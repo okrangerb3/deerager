@@ -1,0 +1,24 @@
+// Run after e2e (needs cc1@test.com Cedar Creek Club owner and hh1@test.com hunter). Hunter picks a club from the dropdown, owner approves, cull factors shown.
+import pg from 'pg'; import { createRequire } from 'module'; const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const BASE = process.env.BASE || 'http://localhost:3000'; let fails = 0; const ok = (n, c, d) => { console.log((c ? 'PASS ' : 'FAIL ') + n, c ? '' : JSON.stringify(d)); if (!c) fails++; };
+const login = async e => (await (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: e, password: 'correct-horse-9' }) })).json()).token;
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect(); await db.query("update users set sub_status='active',plan_id='monthly' where email='hh1@test.com'"); await db.end();
+const OW = await login('cc1@test.com'), HU = await login('hh1@test.com');
+await fetch(BASE + '/api/me/club', { method: 'DELETE', headers: { authorization: 'Bearer ' + HU } });
+const b = await chromium.launch(), errs = [];
+const page = async (tok, w = 420) => { const p = await (await b.newContext({ viewport: { width: w, height: 1000 } })).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.evaluate(t => localStorage.setItem('t', t), tok); await p.reload(); await p.waitForSelector('nav'); return p; };
+const h = await page(HU); await h.evaluate(() => go('account')); await h.waitForSelector('#mc_sel', { timeout: 8000 });
+const opts = await h.$$eval('#mc_sel option', o => o.map(x => x.textContent));
+ok('dropdown lists clubs', opts.includes('Cedar Creek Club') && opts[0].startsWith('Select'), opts);
+await h.selectOption('#mc_sel', { label: 'Cedar Creek Club' }); await h.click('text=Request to join'); await h.waitForSelector('text=Waiting for approval', { timeout: 8000 });
+ok('hunter sees waiting for approval', /Waiting for approval/.test(await h.textContent('#myclub')));
+const o = await page(OW); await o.evaluate(() => go('club')); await o.waitForSelector('text=Join requests', { timeout: 8000 });
+ok('officer sees the request', /Join requests \(1\)/.test(await o.textContent('#app')));
+ok('cull factors card shown with examples', (await o.textContent('#app')).includes('Cull factors') && (await o.textContent('#app')).includes('Spike bucks'));
+await o.click('text=+ Spike bucks'); ok('tapping an example adds it', /Spike bucks/.test(await o.inputValue('#cull_t')));
+await o.click('text=Save cull factors'); await o.waitForTimeout(1000);
+await o.click('button:has-text("Approve")'); await o.waitForFunction(() => !/Join requests/.test(document.querySelector('#app').textContent), null, { timeout: 8000 });
+ok('approved hunter joins the roster', /Joined/.test(await o.textContent('#app')));
+await h.evaluate(() => go('home')); await h.evaluate(() => go('account')); await h.waitForSelector('text=Member', { timeout: 8000 });
+ok('member sees the club cull factors', /Club cull factors/.test(await h.textContent('#myclub')) && /Spike bucks/.test(await h.textContent('#myclub')), await h.textContent('#myclub'));
+ok('no js errors', errs.length === 0, errs); await b.close(); console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);
