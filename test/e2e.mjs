@@ -698,6 +698,15 @@ ok('account and data gone', (await db.query("select 1 from users where email='de
 r = await call('GET', '/me', null, DT); ok('deleted account token no longer works', r.s === 401 || r.s === 403, r.s);
 r = await call('POST', '/me/delete', { password: 'adminpass12' }, AD); ok('staff cannot self-delete', r.s === 403, r);
 r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt served', r.status === 200 && lt.startsWith('# Deer Ager') && lt.includes('/deer-aging-guide'), r.status);
+// ---- provisional best guess: poor photos still get a leaning, free, with what to add
+{ await db.query("insert into settings(key,value,secret) values('mock_prov','1',false) on conflict(key) do update set value='1'");
+  const [u0] = (await db.query('select scans_used,sub_status,lifetime_data from users where id=$1', [aid])).rows; await db.query("update users set scans_used=0,sub_status='active',lifetime_data=true where id=$1", [aid]); r = await call('GET', '/me', null, A); const used0 = r.j.scans_used;
+  r = await call('POST', '/scans', scanForm('jaw', bid), A);
+  ok('poor photos still give a best guess, not Unclear', r.s === 200 && !!r.j.class && r.j.flags.usable === true && r.j.flags.provisional === true, r.j);
+  ok('guess carries percentages and a range', !!r.j.observations.dist && r.j.observations.dist.probs && /Best guess/.test(r.j.range) && Object.values(r.j.observations.dist.probs).reduce((a, b) => a + b, 0) > 99, r.j.range);
+  ok('asks for the specific extra photo', r.j.flags.missing.includes('A photo of the top of the molars'), r.j.flags);
+  r = await call('GET', '/me', null, A); ok('provisional guess does not use a scan', r.j.scans_used === used0, r.j.scans_used);
+  await db.query("delete from settings where key='mock_prov'"); await db.query('update users set scans_used=$2,sub_status=$3,lifetime_data=$4 where id=$1', [aid, u0.scans_used, u0.sub_status, u0.lifetime_data]); }
 // ---- accounting
 { const Y = new Date().getFullYear(), d0 = Y + '-03-10';
   await db.query("delete from stripe_txn"); await db.query("delete from ledger");
