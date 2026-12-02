@@ -19,7 +19,7 @@ ok('cull rules editor shown', (await o.textContent('#app')).includes('Cull bucks
 await o.fill('#crA0', '3.5'); await o.fill('#crP0', '7'); await o.click('text=Save cull rules'); await o.waitForTimeout(1000); await o.waitForSelector('#crA0');
 ok('cull rule saved and shown back', (await o.inputValue('#crA0')) === '3.5' && (await o.inputValue('#crP0')) === '7');
 await o.click('text=+ Spike bucks'); ok('tapping an example adds it', /Spike bucks/.test(await o.inputValue('#cull_t')));
-await o.click('text=Save cull factors'); await o.waitForTimeout(1000);
+await o.click('text=Save other cull factors'); await o.waitForTimeout(1000);
 await o.click('button:has-text("Approve")'); await o.waitForFunction(() => !/Join requests/.test(document.querySelector('#app').textContent), null, { timeout: 8000 });
 ok('approved hunter joins the roster', /Joined/.test(await o.textContent('#app')));
 await h.evaluate(() => go('home')); await h.evaluate(() => go('account')); await h.waitForSelector('text=Member', { timeout: 8000 });
