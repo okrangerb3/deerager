@@ -74,3 +74,5 @@ button.alt.busy::after,button.link.busy::after{border-color:rgba(120,120,120,.35
 #topbar.on{opacity:1;width:80%;transition:width 8s cubic-bezier(.1,.7,.2,1)}
 #topbar.done{width:100%;opacity:0;transition:width .15s ease,opacity .4s ease .1s}
 @media (prefers-reduced-motion:reduce){button,.btn,.tile{transition:none}button.busy::after{animation-duration:1.6s}}
+
+.cullrow{border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 10px 10px;margin:8px 0}.cullno{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut,#6b6b5f);margin-bottom:2px}.cullg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.cullg input{width:100%;min-width:0}
