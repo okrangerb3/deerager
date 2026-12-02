@@ -767,6 +767,25 @@ r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt ser
   r = await call('DELETE', '/me/club', null, H1); r = await call('GET', '/me/club', null, H1); ok('hunter can leave', r.j.club === null, r.j);
   await call('POST', '/me/club', { club_id: c1 }, H1); await call('POST', '/club/requests/' + h1 + '/approve', {}, C1); r = await call('GET', '/club', null, C1); const mid = r.j.members.find(m => m.email === 'hh1@test.com').id;
   r = await call('DELETE', '/club/members/' + mid, null, C1); r = await call('GET', '/me/club', null, H1); ok('officer removing a joined member ends their membership', r.j.club === null, r.j); }
+// ---- cull rules: each club defines its own cull buck by age and maximum points
+{ r = await signup('cull1@test.com'); const K1 = r.j.token; await verify('cull1@test.com'); const k1 = await uid('cull1@test.com'); await db.query("update users set sub_status='active',plan_id='club_monthly' where id=$1", [k1]);
+  r = await signup('cull2@test.com'); const K2 = r.j.token; await verify('cull2@test.com'); const k2 = await uid('cull2@test.com'); await db.query("update users set sub_status='active',plan_id='club_monthly' where id=$1", [k2]);
+  r = await call('PUT', '/club/policy', { cull_rules: [{ min_age: 3.5, max_points: 7 }, { min_age: 'x', max_age: null, max_points: null }, { min_age: 99 }, { text: 'nothing set' }] }, K1); ok('cull rules saved', r.s === 200, r);
+  r = await call('GET', '/club/policy', null, K1); ok('only valid rules kept, with a plain-English summary', r.j.cull_rules.length === 1 && r.j.cull_rules[0].summary === 'Age 3.5 or older and 7 points or fewer', r.j.cull_rules);
+  r = await call('GET', '/club/policy', null, K2); ok("each club has its own definition (other club has none)", r.j.cull_rules.length === 0, r.j.cull_rules);
+  const mkd = async (own, name, age, pts) => (await db.query("insert into bucks(user_id,name,known_age,points) values($1,$2,$3,$4) returning id", [own, name, age, pts])).rows[0].id;
+  await mkd(k1, 'Old Six', '4.5', 6); await mkd(k1, 'Old Seven', '3.5', 7); await mkd(k1, 'Old Eight', '4.5', 8); await mkd(k1, 'Young Five', '2.5', 5); await mkd(k1, 'No Age', null, 4); await mkd(k2, 'Other Club Six', '4.5', 6);
+  r = await call('GET', '/club', null, K1); const cl = r.j.cull_list.map(x => x.name).sort();
+  ok('cull = age 3.5+ and 7 points or fewer: flags Old Six and Old Seven only', JSON.stringify(cl) === JSON.stringify(['Old Seven', 'Old Six']), cl);
+  ok('8 points, too young and unknown age are not culls', !cl.includes('Old Eight') && !cl.includes('Young Five') && !cl.includes('No Age'), cl);
+  ok('cull list carries the reason', r.j.cull_list.every(x => x.reason === 'Age 3.5 or older and 7 points or fewer'), r.j.cull_list);
+  ok('deer rows are tagged', r.j.unassigned.filter(d => d.cull).length === 2, r.j.unassigned.map(d => [d.name, d.cull]));
+  r = await call('GET', '/club', null, K2); ok("another club's deer are not judged by this club's rule", r.j.cull_list.length === 0, r.j.cull_list);
+  await call('PUT', '/club/policy', { cull_rules: [{ max_points: 7 }] }, K1); r = await call('GET', '/club', null, K1); ok('a points-only rule works for any known age', r.j.cull_list.some(x => x.name === 'Young Five') && r.j.cull_list.some(x => x.name === 'No Age') && !r.j.cull_list.some(x => x.name === 'Old Eight'), r.j.cull_list.map(x => x.name));
+  await call('PUT', '/club/policy', { cull_rules: [{ min_age: 2, max_age: 3, max_points: 4 }, { min_age: 4.5, max_points: 6 }] }, K1); r = await call('GET', '/club', null, K1); ok('several rules: a buck fitting any one is a cull', r.j.cull_list.some(x => x.name === 'Old Six') && !r.j.cull_list.some(x => x.name === 'Young Five'), r.j.cull_list.map(x => x.name));
+  await call('PUT', '/club', { name: 'Cull Test Club' }, K1); r = await call('PUT', '/club/policy', { rules: { min_age: 3 } }, K1); r = await call('GET', '/club/policy', null, K1); ok('saving club rules keeps the cull rules', r.j.cull_rules.length === 2, r.j.cull_rules);
+  r = await signup('cullh@test.com'); const KH = r.j.token; await verify('cullh@test.com'); const kh = await uid('cullh@test.com'); await call('POST', '/me/club', { club_id: k1 }, KH); await call('POST', '/club/requests/' + kh + '/approve', {}, K1);
+  r = await call('GET', '/me/club', null, KH); ok('member sees the cull rules in plain words', r.j.club.cull_rules.length === 2 && r.j.club.cull_rules[0] === 'Age 2 to 3 and 4 points or fewer', r.j.club); }
 // ---- accounting
 { const Y = new Date().getFullYear(), d0 = Y + '-03-10';
   await db.query("delete from stripe_txn"); await db.query("delete from ledger");

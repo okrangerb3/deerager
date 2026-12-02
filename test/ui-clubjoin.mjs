@@ -14,11 +14,15 @@ await h.selectOption('#mc_sel', { label: 'Cedar Creek Club' }); await h.click('t
 ok('hunter sees waiting for approval', /Waiting for approval/.test(await h.textContent('#myclub')));
 const o = await page(OW); await o.evaluate(() => go('club')); await o.waitForSelector('text=Join requests', { timeout: 8000 });
 ok('officer sees the request', /Join requests \(1\)/.test(await o.textContent('#app')));
-ok('cull factors card shown with examples', (await o.textContent('#app')).includes('Cull factors') && (await o.textContent('#app')).includes('Spike bucks'));
+ok('cull factors card shown with examples', (await o.textContent('#app')).includes('Other cull factors') && (await o.textContent('#app')).includes('Spike bucks'));
+ok('cull rules editor shown', (await o.textContent('#app')).includes('Cull bucks for this club'));
+await o.fill('#crA0', '3.5'); await o.fill('#crP0', '7'); await o.click('text=Save cull rules'); await o.waitForTimeout(1000); await o.waitForSelector('#crA0');
+ok('cull rule saved and shown back', (await o.inputValue('#crA0')) === '3.5' && (await o.inputValue('#crP0')) === '7');
 await o.click('text=+ Spike bucks'); ok('tapping an example adds it', /Spike bucks/.test(await o.inputValue('#cull_t')));
 await o.click('text=Save cull factors'); await o.waitForTimeout(1000);
 await o.click('button:has-text("Approve")'); await o.waitForFunction(() => !/Join requests/.test(document.querySelector('#app').textContent), null, { timeout: 8000 });
 ok('approved hunter joins the roster', /Joined/.test(await o.textContent('#app')));
 await h.evaluate(() => go('home')); await h.evaluate(() => go('account')); await h.waitForSelector('text=Member', { timeout: 8000 });
 ok('member sees the club cull factors', /Club cull factors/.test(await h.textContent('#myclub')) && /Spike bucks/.test(await h.textContent('#myclub')), await h.textContent('#myclub'));
+ok('member sees the age and points rule', /Age 3\.5 or older and 7 points or fewer/.test(await h.textContent('#myclub')), await h.textContent('#myclub'));
 ok('no js errors', errs.length === 0, errs); await b.close(); console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);
