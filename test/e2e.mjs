@@ -786,6 +786,20 @@ r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt ser
   await call('PUT', '/club', { name: 'Cull Test Club' }, K1); r = await call('PUT', '/club/policy', { rules: { min_age: 3 } }, K1); r = await call('GET', '/club/policy', null, K1); ok('saving club rules keeps the cull rules', r.j.cull_rules.length === 2, r.j.cull_rules);
   r = await signup('cullh@test.com'); const KH = r.j.token; await verify('cullh@test.com'); const kh = await uid('cullh@test.com'); await call('POST', '/me/club', { club_id: k1 }, KH); await call('POST', '/club/requests/' + kh + '/approve', {}, K1);
   r = await call('GET', '/me/club', null, KH); ok('member sees the cull rules in plain words', r.j.club.cull_rules.length === 2 && r.j.club.cull_rules[0] === 'Age 2 to 3 and 4 points or fewer', r.j.club); }
+// ---- admin edits a member's details
+{ r = await signup('edit1@test.com'); const E1 = r.j.token; await verify('edit1@test.com'); const e1 = await uid('edit1@test.com'); r = await signup('edit2@test.com'); await verify('edit2@test.com');
+  const good = { first_name: 'Ed', last_name: 'Itor', email: 'edit1@test.com', phone: '(512) 555-0142', address: '12 Oak Lane', city: 'Austin', state: 'tx', zip: '78701' };
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', good, E1); ok('a member cannot use the admin edit', r.s === 403, r.s);
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', good, AD); ok('admin edits details', r.s === 200 && r.j.changed.includes('last_name') && !r.j.email_changed, r);
+  r = await call('GET', '/admin/users/' + e1, null, AD); ok('changes are saved (state upper-cased)', r.j.user.last_name === 'Itor' && r.j.user.city === 'Austin' && r.j.user.state === 'TX' && r.j.user.zip === '78701', r.j.user);
+  for (const [bad, code] of [[{ zip: '123' }, 'bad_zip'], [{ state: 'Texas' }, 'bad_state'], [{ phone: '12' }, 'bad_phone'], [{ email: 'nope' }, 'bad_email'], [{ first_name: '' }, 'bad_name'], [{ address: 'x' }, 'bad_address']]) { r = await call('PUT', '/admin/users/' + e1 + '/profile', { ...good, ...bad }, AD); ok('rejects ' + code, r.s === 400 && r.j.error === code, r); }
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', { ...good, email: 'edit2@test.com' }, AD); ok('email already in use refused', r.s === 409 && r.j.error === 'email_taken', r);
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', { ...good, email: 'edit1-new@test.com' }, AD); ok('email change accepted and flagged', r.s === 200 && r.j.email_changed === true, r);
+  r = await call('GET', '/admin/users/' + e1, null, AD); ok('changed email is unverified until confirmed', r.j.user.email === 'edit1-new@test.com' && !r.j.user.email_verified_at, r.j.user);
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', { ...good, email: 'edit1-new@test.com', address: '', city: '', state: '', zip: '' }, AD); ok('blank address is allowed (admin-created accounts)', r.s === 200, r);
+  r = await call('PUT', '/admin/users/' + e1 + '/profile', { ...good, email: 'edit1-new@test.com', club_name: 'Cull Test Club' }, AD); ok('club name must stay unique', r.s === 409 && r.j.error === 'club_name_taken', r);
+  r = await call('PUT', '/admin/users/00000000-0000-0000-0000-000000000000/profile', good, AD); ok('unknown user 404', r.s === 404, r);
+  r = await call('GET', '/admin/audit', null, AD); ok('edit is in the audit log', JSON.stringify(r.j).includes('user_profile'), r.s); }
 // ---- accounting
 { const Y = new Date().getFullYear(), d0 = Y + '-03-10';
   await db.query("delete from stripe_txn"); await db.query("delete from ledger");
