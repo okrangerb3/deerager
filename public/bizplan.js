@@ -7,12 +7,17 @@
     conservative: { v0: 400, g: 0.03, conv: 0.025, t2p: 0.5 },
     base: { v0: 800, g: 0.05, conv: 0.04, t2p: 0.6 },
     optimistic: { v0: 1500, g: 0.07, conv: 0.05, t2p: 0.7 },
+    // Lever scenarios: each starts from the base case and changes only the levers named
+    price: { pP: 39.99 },
+    clubs: { clubShare: 0.10, pP: 39.99 },
+    plan: { pP: 39.99, clubShare: 0.10, retP: 0.70, ai: 0.15, attach: 0.15, cprice: 60, g: 0.08, b2b: 1500 },
   };
   const DEFAULTS = Object.assign({
     pP: 24.99, pC: 399.99, clubShare: 0.03, retP: 0.55, retC: 0.75, scansP: 8, scansC: 80, ai: 0.3, trialScans: 2,
-    mkt: 600, cpc: 1.2, fixed: 250, attach: 0.05, cprice: 20, keep: 0.3,
+    mkt: 600, cpc: 1.2, fixed: 250, attach: 0.05, cprice: 20, keep: 0.3, b2b: 0,
   }, PRESETS.base);
-  const LABEL = { v0: 'Organic visitors / month (start)', g: 'Organic growth / month', conv: 'Visitor → trial signup', t2p: 'Trial → paid (card up front)', pP: 'Personal plan, $ / year', pC: 'Club plan, $ / year', clubShare: 'Share of new paid that are clubs', retP: 'Personal renewal rate', retC: 'Club renewal rate', scansP: 'Scans per personal member / year', scansC: 'Scans per club / year', ai: 'AI cost per scan, $', trialScans: 'Scans used per trial', mkt: 'Paid marketing, $ / month', cpc: 'Cost per paid visit, $', fixed: 'Fixed costs, $ / month (hosting, email, legal, insurance)', attach: 'Members buying a biologist service / year', cprice: 'Average biologist service price, $', keep: 'Deer Ager share of that price' };
+  const LABEL = { v0: 'Organic visitors / month (start)', g: 'Organic growth / month', conv: 'Visitor → trial signup', t2p: 'Trial → paid (card up front)', pP: 'Personal plan, $ / year', pC: 'Club plan, $ / year', clubShare: 'Share of new paid that are clubs', retP: 'Personal renewal rate', retC: 'Club renewal rate', scansP: 'Scans per personal member / year', scansC: 'Scans per club / year', ai: 'AI cost per scan, $', trialScans: 'Scans used per trial', mkt: 'Paid marketing, $ / month', cpc: 'Cost per paid visit, $', fixed: 'Fixed costs, $ / month (hosting, email, legal, insurance)', attach: 'Members buying a biologist service / year', cprice: 'Average biologist service price, $', keep: 'Deer Ager share of that price', b2b: 'Partner / B2B revenue, $ / month once ramped (outfitters, processors, agencies; starts month 6, full by month 18)' };
+  const PLAB = { price: '$39.99 price', clubs: 'Club push', plan: 'Growth plan' }, SCEN = new Set(['price', 'clubs', 'plan']);
   const PCT = new Set(['g', 'conv', 't2p', 'clubShare', 'retP', 'retC', 'attach', 'keep']);
 
   function model(a, months = 36) {
@@ -24,9 +29,9 @@
       let actP = 0, actC = 0;
       for (let m = 0; m <= t; m++) { const k = Math.floor((t - m) / 12); actP += adds[m].p * Math.pow(a.retP, k); actC += adds[m].c * Math.pow(a.retC, k); }
       const subRev = (actP * a.pP + actC * a.pC) / 12, consults = (actP + actC) * a.attach / 12, consRev = consults * a.cprice * a.keep;
-      const rev = subRev + consRev;
+      const b2bRev = a.b2b * Math.min(1, Math.max(0, (t - 5) / 12)), rev = subRev + consRev + b2bRev;
       const aiCost = ((actP * a.scansP + actC * a.scansC) / 12 + trials * a.trialScans) * a.ai;
-      const fees = 0.029 * subRev + 0.3 * (actP + actC) / 12 + consults * (a.cprice * 0.029 + 0.3);
+      const fees = 0.029 * (subRev + b2bRev) + 0.3 * (actP + actC) / 12 + consults * (a.cprice * 0.029 + 0.3);
       const net = rev - aiCost - fees - a.mkt - a.fixed;
       cum += net; cumNewPaid += paid; cumMkt += a.mkt;
       rows.push({ t, cm, vis, trials, paid, actP, actC, members: actP + actC, rev, subRev, consRev, aiCost, fees, mkt: a.mkt, fixed: a.fixed, net, cum, mrr: subRev });
@@ -63,6 +68,8 @@
       ['p1e', 'Collect 5 testimonials (with written permission) and a photo of a jaw, buck and the report'],
       ['p1f', 'Decide the pricing test: $24.99 vs $34.99 vs $39.99 per year (onX Hunt Elite is $99.99 per year, so hunters already pay for apps)'],
       ['p1h', 'Recruit 5 biologists with a following (agency contacts, QDMA branch members, local clubs) and give each a referral link; they set their own consult and aging prices'],
+      ['p1r', 'Club sales motion: list 50 hunting clubs, leases and ranches in Texas, offer a free 30-day club pilot with the cull rules set up for them, and track pilots to paid. Target: clubs at 10% of new paid members'],
+      ['p1s', 'Partner revenue: pitch 10 outfitters, processors and taxidermists on bulk or white-label pricing, and one state wildlife agency or QDMA chapter on aging data. Target: $1,500 per month by month 18 (Partners and B2B input)'],
       ['p1i', 'Get written permission for every testimonial and photo, and have the attorney check "certified age" and accuracy wording before it goes on the site or in ads'],
       ['p1j', 'NSF Seed Fund: take the Project Suitability Assessment, finish the four-section Project Pitch (Admin > Business plan, section 11), and have a biologist or advisor review it'],
       ['p1k', 'NSF Seed Fund: line up a wildlife biologist or ML advisor, 2 or 3 letters of support (agency, check station, cementum lab), then submit the Project Pitch and watch for the 1 to 2 month reply'],
@@ -177,7 +184,7 @@
   function inputsHtml(a) {
     const f = k => `<div><label class="l" for="bz_${k}">${LABEL[k]}</label><input id="bz_${k}" data-k="${k}" type="number" inputmode="decimal" step="any" value="${PCT.has(k) ? +(a[k] * 100).toFixed(2) : a[k]}">${PCT.has(k) ? '<span class="mut"> %</span>' : ''}</div>`;
     const grp = (t, ks) => `<h4 style="margin:14px 0 6px">${t}</h4><div class="g2">${ks.map(f).join('')}</div>`;
-    return grp('Traffic and conversion', ['v0', 'g', 'conv', 't2p']) + grp('Pricing and mix', ['pP', 'pC', 'clubShare', 'retP', 'retC']) + grp('Usage and variable costs', ['scansP', 'scansC', 'ai', 'trialScans']) + grp('Spend', ['mkt', 'cpc', 'fixed']) + grp('Biologist services', ['attach', 'cprice', 'keep']);
+    return grp('Traffic and conversion', ['v0', 'g', 'conv', 't2p']) + grp('Pricing and mix', ['pP', 'pC', 'clubShare', 'retP', 'retC']) + grp('Usage and variable costs', ['scansP', 'scansC', 'ai', 'trialScans']) + grp('Spend', ['mkt', 'cpc', 'fixed']) + grp('Biologist services', ['attach', 'cprice', 'keep']) + grp('Partners and B2B', ['b2b']);
   }
 
   function chart(m) {
@@ -296,7 +303,7 @@ ${Object.keys(PITCH_LIMITS).map(box).join('')}
 <div class="g4" style="margin:10px 0"><div class="card"><div class="mut">Members now</div><h3>${L.members ?? '-'}</h3></div><div class="card"><div class="mut">Trials</div><h3>${L.trials ?? '-'}</h3></div><div class="card"><div class="mut">MRR now</div><h3>${L.mrr != null ? fm(L.mrr) : '-'}</h3></div><div class="card"><div class="mut">AI cost / scan</div><h3>${L.aiPerScan ? '$' + L.aiPerScan.toFixed(2) : '-'}</h3></div></div>
 ${narrative(L)}
 <div class="card"><h3>9. Financial plan (change any number)</h3>
-<div class="tabs noprint" id="bzpre">${Object.keys(PRESETS).map(k => `<button class="${k === key ? 'on' : ''}" data-pre="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}<button data-pre="reset">Reset</button></div>
+<div class="tabs noprint" id="bzpre">${Object.keys(PRESETS).map(k => `<button class="${k === key ? 'on' : ''}" data-pre="${k}">${PLAB[k] || k[0].toUpperCase() + k.slice(1)}</button>`).join('')}<button data-pre="reset">Reset</button></div>
 <div id="bzin">${inputsHtml(a)}</div><div id="bzout">${resultsHtml(a)}</div></div>
 ${milestonesHtml(done)}${pitchHtml(pitch)}${endMatter()}`;
   }
@@ -307,7 +314,7 @@ ${milestonesHtml(done)}${pitchHtml(pitch)}${endMatter()}`;
     const base = Object.assign({}, a), out = rootEl.querySelector('#bzout');
     const redo = () => { out.innerHTML = resultsHtml(a); };
     rootEl.querySelector('#bzin').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return; a[k] = PCT.has(k) ? v / 100 : v; redo(); });
-    rootEl.querySelector('#bzpre').addEventListener('click', e => { const p = e.target.dataset.pre; if (!p) return; Object.assign(a, p === 'reset' ? base : PRESETS[p]); rootEl.querySelector('#bzin').innerHTML = inputsHtml(a); rootEl.querySelectorAll('#bzpre button').forEach(b => b.classList.toggle('on', b.dataset.pre === p)); redo(); });
+    rootEl.querySelector('#bzpre').addEventListener('click', e => { const p = e.target.dataset.pre; if (!p) return; Object.assign(a, p === 'reset' ? base : SCEN.has(p) ? Object.assign({}, DEFAULTS, PRESETS[p]) : PRESETS[p]); rootEl.querySelector('#bzin').innerHTML = inputsHtml(a); rootEl.querySelectorAll('#bzpre button').forEach(b => b.classList.toggle('on', b.dataset.pre === p)); redo(); });
 
     // NSF pitch editor: live character counts, save, copy, reset
     const pk = Object.keys(PITCH_LIMITS), pcount = () => { let over = 0, ph = 0; pk.forEach(k => { const t = rootEl.querySelector('#pt_' + k); if (!t) return; const n = t.value.length, lim = PITCH_LIMITS[k], c = rootEl.querySelector('#pc_' + k); c.textContent = `${n.toLocaleString()} / ${lim.toLocaleString()}`; c.style.color = n > lim ? '#b3261e' : ''; if (n > lim) over++; ph += (t.value.match(/\[[^\]]+\]/g) || []).length; }); const st = rootEl.querySelector('#pstat'); if (st) st.textContent = (over ? over + ' section(s) over the limit. ' : 'All sections within the limit. ') + ph + ' [bracket] item(s) still to fill in.'; };
