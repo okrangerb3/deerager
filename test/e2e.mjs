@@ -843,4 +843,14 @@ ok('admin biologist list carries payout state and reminder count', r.s === 200 &
   ok('the reminder was emailed and counted', after === before + 1 && n === 1, { before, after, n });
   r = await call('POST', '/admin/biologists/' + bid + '/remind', null, A); ok('only an admin can send reminders', r.s === 403 || r.s === 401, r.s);
   r = await call('POST', '/admin/biologists/sweep', null, AD); ok('the payout sweep runs and reports counts', r.s === 200 && typeof r.j.checked === 'number' && typeof r.j.reminded === 'number', r); }
+// pick up where you left off
+{ r = await signup('half@test.com'); const HT = r.j.token; const hid = await uid('half@test.com');
+  r = await call('GET', '/me/todo', null, HT); ok('new unverified member sees confirm-email and plan to-dos', r.s === 200 && r.j.some(x => x.kind === 'verify') && r.j.some(x => x.kind === 'plan'), r.j);
+  r = await call('POST', '/bucks', { name: 'Half Deer' }, HT); const hb = r.j.id; await db.query("update bucks set created_at=now()-interval '2 hours' where id=$1", [hb]);
+  r = await call('GET', '/me/todo', null, HT); ok('a deer with no analysis shows up as unfinished', r.j.some(x => x.kind === 'buck_empty' && x.buck_id === hb), r.j);
+  await db.query("update users set created_at=now()-interval '2 days' where id=$1", [hid]); await db.query("update bucks set created_at=now()-interval '2 days' where id=$1", [hb]);
+  r = await call('GET', '/admin/stuck', null, AD); ok('admin sees unfinished-business counts', r.s === 200 && r.j.unverified >= 1 && r.j.no_plan >= 1 && r.j.empty_deer >= 1, r.j);
+  r = await call('POST', '/admin/stuck/nudge', null, AD); ok('nudges go out once', r.s === 200 && r.j.nudged >= 1, r.j);
+  r = await call('POST', '/admin/stuck/nudge', null, AD); ok('and are not repeated the same day', r.s === 200 && r.j.nudged === 0, r.j);
+  const nn = (await db.query("select n from nudges where user_id=$1 and kind='verify'", [hid])).rows[0]?.n; ok('nudge count is tracked', nn === 1, nn); }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
