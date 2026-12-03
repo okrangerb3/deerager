@@ -834,4 +834,13 @@ r = await call('GET', '/admin/plans/check', null, A); ok('plan check is admin on
 r = await call('GET', '/admin/errors', null, AD); ok('admin can read the server error list', r.s === 200 && Array.isArray(r.j), r.s);
 r = await call('GET', '/admin/errors', null, A); ok('server errors are admin only', r.s === 403 || r.s === 401, r.s);
 r = await call('DELETE', '/admin/errors', null, AD); ok('admin can clear the error list', r.s === 200, r.s);
+// payout-setup safety net: an unfinished biologist sign-up is visible, chased, and resumable
+r = await call('GET', '/admin/consults', null, AD);
+ok('admin biologist list carries payout state and reminder count', r.s === 200 && r.j.biologists.length > 0 && r.j.biologists.every(b => 'payout_state' in b && 'connect_remind_n' in b), r.j.biologists?.[0]);
+{ const bid = await uid('bio@test.com'); const before = (await db.query('select count(*)::int n from email_log where subject like $1', ['%payout setup%'])).rows[0].n;
+  r = await call('POST', '/admin/biologists/' + bid + '/remind', null, AD); ok('admin can email a payout-setup reminder', r.s === 200 && r.j.state === 'not_started', r);
+  const after = (await db.query('select count(*)::int n from email_log where subject like $1', ['%payout setup%'])).rows[0].n, n = (await db.query('select connect_remind_n n from users where id=$1', [bid])).rows[0].n;
+  ok('the reminder was emailed and counted', after === before + 1 && n === 1, { before, after, n });
+  r = await call('POST', '/admin/biologists/' + bid + '/remind', null, A); ok('only an admin can send reminders', r.s === 403 || r.s === 401, r.s);
+  r = await call('POST', '/admin/biologists/sweep', null, AD); ok('the payout sweep runs and reports counts', r.s === 200 && typeof r.j.checked === 'number' && typeof r.j.reminded === 'number', r); }
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
