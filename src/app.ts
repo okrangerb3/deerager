@@ -1206,6 +1206,23 @@ async function ensureBrand(userId: string | null): Promise<string> {
   catch (e: any) { console.error('brand upload failed', e?.message); return 'colors set; logo not uploaded: ' + e?.message; }
 }
 if (!env.MOCK_MODELS) setTimeout(() => ensureBrand(null).catch(() => {}), 20e3);
+// Look-check: make a throwaway Stripe Checkout with the exact Deer Ager branding, read back what Stripe actually applied (logo, icon, colors, font), read the account-wide branding too, and log one plain line so a problem is visible in Railway logs and in Admin. The throwaway session is expired right away unless an admin asked for a preview link.
+async function brandCheck(userId: string | null, keep = false) {
+  const st = await getStripe(); const res: any = { at: new Date().toISOString(), stripe: !!st };
+  if (!st) return res;
+  try { res.upload = await ensureBrand(userId); res.stored = { icon: !!(await getSetting('stripe_brand_icon')), logo: !!(await getSetting('stripe_brand_logo')) };
+    const acct = await st.accounts.retrieve(); const b: any = (acct as any).settings?.branding || {}; res.account = { icon: !!b.icon, logo: !!b.logo, primary_color: b.primary_color || null, secondary_color: b.secondary_color || null };
+    try { const ses: any = await st.checkout.sessions.create({ ...(await brandOpt()), mode: 'payment', line_items: [{ price_data: { currency: 'usd', unit_amount: 100, product_data: { name: 'Deer Ager look check' } }, quantity: 1 }], success_url: (env.APP_URL || 'https://deerager.com') + '/?look=1', cancel_url: (env.APP_URL || 'https://deerager.com') + '/?look=0' } as any);
+      const bs = ses.branding_settings || {}; res.checkout = { icon: !!bs.icon, logo: !!bs.logo, button_color: bs.button_color, background_color: bs.background_color, font: bs.font_family, name: bs.display_name }; if (keep) res.preview_url = ses.url; else await st.checkout.sessions.expire(ses.id).catch(() => {}); }
+    catch (e: any) { res.checkout_error = e?.message; } }
+  catch (e: any) { res.error = e?.message; }
+  res.ok = !!(res.checkout && res.checkout.icon && res.checkout.logo && res.checkout.button_color === '#2f6b3f');
+  console.log('brand check:', JSON.stringify({ ok: res.ok, checkout: res.checkout, checkout_error: res.checkout_error, account: res.account, stored: res.stored, upload: res.upload, error: res.error }));
+  await setSetting('brand_check', JSON.stringify({ ...res, preview_url: undefined }), userId); return res;
+}
+if (!env.MOCK_MODELS) setTimeout(() => brandCheck(null).catch((e: any) => console.error('brand check', e?.message)), 40e3);
+A.get('/stripe/look', async c => c.json(JSON.parse((await getSetting('brand_check')) || 'null')));
+A.post('/stripe/look', async c => c.json(await brandCheck(c.get('user').id, true)));
 // Daily safety net: re-run the Stripe sync for every plan so a missed or failed update never leaves Stripe out of step. Result is kept for the admin Plans tab; admins are emailed only when something needed fixing or failed.
 async function reconcilePlans(userId: string | null = null) {
   await ensureBrand(userId); const st = await getStripe(); const res: any = { at: new Date().toISOString(), fixed: [] as string[], errors: [] as string[], checked: 0, stripe: !!st };
