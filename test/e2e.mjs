@@ -825,4 +825,9 @@ r = await fetch(BASE + '/llms.txt'); const lt = await r.text(); ok('llms.txt ser
   r = await call('POST', '/admin/accounting/sync', null, AD); ok('sync fails cleanly with a fake Stripe key', r.s === 400, r);
 }
 hs.close();
+// plans stay in step with Stripe: updates report a sync status, and the daily check can be run and read back
+r = await call('PUT', '/admin/plans/annual', { name: 'Annual' }, AD); ok('plan update reports a Stripe sync status', r.s === 200 && typeof r.j.stripe?.status === 'string', r.j);
+r = await call('POST', '/admin/plans/check', null, AD); ok('daily plan check can be run by an admin', r.s === 200 && typeof r.j.at === 'string' && Array.isArray(r.j.fixed) && Array.isArray(r.j.errors), r.j);
+r = await call('GET', '/admin/plans/check', null, AD); ok('last plan check is saved', r.s === 200 && r.j && r.j.at, r.j);
+r = await call('GET', '/admin/plans/check', null, A); ok('plan check is admin only', r.s === 403 || r.s === 401, r.s);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
