@@ -1199,9 +1199,16 @@ async function pushPlan(id: string, oldPrice?: string | null): Promise<{ status:
     return { status: changed ? 'price_updated' : 'in_sync' };
   } catch (e: any) { return { status: 'error', detail: e.message }; }
 }
+// Upload the Deer Ager icon and logo to Stripe once so every checkout page carries them (colors and font are set per checkout). Runs on start-up and with the daily plan check, so it never depends on someone pressing a button.
+async function ensureBrand(userId: string | null): Promise<string> {
+  const st = await getStripe(); if (!st) return 'stripe not connected';
+  try { for (const [k, f, purpose] of [['icon', 'stripe-icon.png', 'business_icon'], ['logo', 'stripe-logo.png', 'business_logo']] as any[]) { if (await getSetting('stripe_brand_' + k)) continue; const buf = Buffer.from(await Bun.file(new URL('../public/' + f, import.meta.url)).arrayBuffer()); const up = await st.files.create({ purpose, file: { data: buf, name: f, type: 'application/octet-stream' } }); await setSetting('stripe_brand_' + k, up.id, userId); } return 'logo and colors set'; }
+  catch (e: any) { console.error('brand upload failed', e?.message); return 'colors set; logo not uploaded: ' + e?.message; }
+}
+if (!env.MOCK_MODELS) setTimeout(() => ensureBrand(null).catch(() => {}), 20e3);
 // Daily safety net: re-run the Stripe sync for every plan so a missed or failed update never leaves Stripe out of step. Result is kept for the admin Plans tab; admins are emailed only when something needed fixing or failed.
 async function reconcilePlans(userId: string | null = null) {
-  const st = await getStripe(); const res: any = { at: new Date().toISOString(), fixed: [] as string[], errors: [] as string[], checked: 0, stripe: !!st };
+  await ensureBrand(userId); const st = await getStripe(); const res: any = { at: new Date().toISOString(), fixed: [] as string[], errors: [] as string[], checked: 0, stripe: !!st };
   if (st) { for (const p of await q("select id,name from plans where interval in ('month','year')")) { const r = await pushPlan(p.id); res.checked++; if (r.status === 'price_updated') res.fixed.push(p.name); else if (r.status === 'error') res.errors.push(p.name + ': ' + (r.detail || 'failed')); }
     if (res.fixed.length || res.errors.length) { await audit(userId, 'plan_reconcile', res); for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, 'Deer Ager: plans were out of step with Stripe', `<p>The daily check ${res.fixed.length ? 'fixed these plans in Stripe: <b>' + res.fixed.map(eh).join(', ') + '</b>.' : ''} ${res.errors.length ? 'It could not update: <b>' + res.errors.map(eh).join('; ') + '</b>. Open Admin, Plans to review.' : ''}</p>`, 'plan_reconcile'); } }
   await setSetting('plan_check', JSON.stringify(res), null); return res; }
@@ -1232,7 +1239,7 @@ A.post('/stripe/sync', async c => { const st = await getStripe(); if (!st) retur
       let ok = false; if (p.stripe_price_id) { try { const pr = await st.prices.retrieve(p.stripe_price_id); ok = pr.active && pr.unit_amount === p.price_cents && pr.recurring?.interval === p.interval; } catch { ok = false; } }
       if (!ok) await q('update plans set stripe_price_id=null where id=$1', [p.id]);
       const id = await priceFor(st, { ...p, stripe_price_id: ok ? p.stripe_price_id : null }); out.plans.push({ id: p.id, name: p.name, price_cents: p.price_cents, interval: p.interval, stripe_price: id, created: !ok }); }
-    try { for (const [k, f, purpose] of [['icon', 'stripe-icon.png', 'business_icon'], ['logo', 'stripe-logo.png', 'business_logo']] as any[]) { if (await getSetting('stripe_brand_' + k)) continue; const buf = Buffer.from(await Bun.file(new URL('../public/' + f, import.meta.url)).arrayBuffer()); const up = await st.files.create({ purpose, file: { data: buf, name: f, type: 'application/octet-stream' } }); await setSetting('stripe_brand_' + k, up.id, c.get('user').id); } out.branding = 'logo and colors set'; } catch (e: any) { out.branding = 'colors set; logo not uploaded: ' + e.message; }
+    out.branding = await ensureBrand(c.get('user').id);
     out.services = []; const cfg = await consultCfg();
     for (const [k, name, desc, cents] of [['consult', 'Biologist consult', 'A wildlife biologist answers your question about a deer.', cfg.consult_price_cents], ['age', 'Biologist age', 'A wildlife biologist reviews your deer and gives a formal age.', cfg.age_price_cents]] as any[]) {
       let pid = await getSetting('stripe_prod_' + k), created = false; if (pid) { try { const pr = await st.products.retrieve(pid); if (!pr.active) pid = null; } catch { pid = null; } }
