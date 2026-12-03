@@ -830,4 +830,8 @@ r = await call('PUT', '/admin/plans/annual', { name: 'Annual' }, AD); ok('plan u
 r = await call('POST', '/admin/plans/check', null, AD); ok('daily plan check can be run by an admin', r.s === 200 && typeof r.j.at === 'string' && Array.isArray(r.j.fixed) && Array.isArray(r.j.errors), r.j);
 r = await call('GET', '/admin/plans/check', null, AD); ok('last plan check is saved', r.s === 200 && r.j && r.j.at, r.j);
 r = await call('GET', '/admin/plans/check', null, A); ok('plan check is admin only', r.s === 403 || r.s === 401, r.s);
+// server error watch
+r = await call('GET', '/admin/errors', null, AD); ok('admin can read the server error list', r.s === 200 && Array.isArray(r.j), r.s);
+r = await call('GET', '/admin/errors', null, A); ok('server errors are admin only', r.s === 403 || r.s === 401, r.s);
+r = await call('DELETE', '/admin/errors', null, AD); ok('admin can clear the error list', r.s === 200, r.s);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);

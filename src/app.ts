@@ -43,6 +43,7 @@ create table if not exists scans(id uuid primary key default gen_random_uuid(),u
 create table if not exists photos(id uuid primary key default gen_random_uuid(),scan_id uuid references scans(id) on delete cascade,s3_key text not null,slot int);
 create table if not exists model_runs(id bigserial primary key,scan_id uuid references scans(id) on delete cascade,provider text,model text,result jsonb,class text,latency_ms int,error text,truth_class text,created_at timestamptz default now());
 create table if not exists audit(id bigserial primary key,actor uuid,action text,detail jsonb,at timestamptz default now());
+create table if not exists app_errors(sig text primary key,source text,msg text,n int default 1,first_at timestamptz default now(),last_at timestamptz default now(),mailed_at timestamptz);
 create table if not exists settings(key text primary key,value text not null,secret bool default false,updated_at timestamptz default now(),updated_by uuid);
 create table if not exists email_log(id bigserial primary key,to_addr text,subject text,kind text,status text,error text,at timestamptz default now());
 create table if not exists visits(id bigserial primary key,at timestamptz default now(),path text,ref text,utm_source text,utm_medium text,utm_campaign text,visitor text,device text,country text,landing bool default false);
@@ -719,6 +720,19 @@ V1.post('/capture-links', async c => { const p = c.get('partner'), b = await c.r
   const t = crypto.randomBytes(18).toString('hex'), hrs = Math.min(Math.max(+b.expires_hours || 24, 1), 168); await q("insert into capture_links(token,partner_id,mode,ext,return_url,expires_at,max_uses) values($1,$2,$3,$4,$5,now()+($6||' hours')::interval,$7)", [t, p.id, b.mode, extFrom(b), ru, String(hrs), Math.min(Math.max(+b.max_uses || 3, 1), 10)]);
   return c.json({ url: `${env.APP_URL}/c/${t}`, expires_in_hours: hrs }); });
 app.route('/api/v1', V1);
+// Server error watch: every console.error, unhandled route error and crash is grouped here, shown in Admin, and emailed to admins (at most once every 6 hours per kind of error), so Railway problems are never found by accident.
+let inErr = false;
+async function recordError(source: string, msg: string) {
+  if (inErr) return; inErr = true;
+  try { msg = msg.slice(0, 1500); const sig = crypto.createHash('sha1').update(source + msg.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 160)).digest('hex').slice(0, 16);
+    const [r] = await q('insert into app_errors(sig,source,msg) values($1,$2,$3) on conflict(sig) do update set n=app_errors.n+1,last_at=now(),msg=excluded.msg returning n,mailed_at', [sig, source, msg]);
+    if (!env.MOCK_MODELS && (!r.mailed_at || Date.now() - new Date(r.mailed_at).getTime() > 6 * 3600e3)) { await q('update app_errors set mailed_at=now() where sig=$1', [sig]);
+      for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, 'Deer Ager server error: ' + msg.slice(0, 70), `<p>The server logged an error (${eh(source)}, seen ${r.n} time(s) so far):</p><pre style="white-space:pre-wrap">${eh(msg)}</pre><p>See Admin, Overview, Server errors. You get at most one email every 6 hours per kind of error.</p>`, 'server_error'); }
+  } catch { /* never let error reporting break the app */ } finally { inErr = false; }
+}
+{ const ce = console.error.bind(console); console.error = (...a: any[]) => { ce(...a); const m = a.map(x => typeof x === 'string' ? x : x?.stack || x?.message || JSON.stringify(x)).join(' '); if (m.length > 8) void recordError('log', m); }; }
+process.on('unhandledRejection', (e: any) => { console.error('unhandled rejection', e?.stack || e?.message || e); });
+process.on('uncaughtException', (e: any) => { console.error('uncaught exception', e?.stack || e?.message || e); });
 app.onError((e: any, c: any) => { console.error('unhandled', c.req.method, c.req.path, e?.stack || e?.message || e); return c.json({ error: 'server_error', ...(c.get('user')?.role === 'admin' ? { detail: String(e?.message || e).slice(0, 160) } : {}) }, 500); });
 const capLink = async (t: string) => (await q('select l.*,p.name partner_name,p.active from capture_links l join partners p on p.id=l.partner_id where l.token=$1 and l.expires_at>now()', [t]))[0];
 app.get('/api/c/:t', async c => { const l = await capLink(c.req.param('t')); return l && l.active ? c.json({ mode: l.mode, partner: l.partner_name, return_url: l.return_url, left: l.max_uses - l.used }) : c.json({ error: 'not_found' }, 404); });
@@ -1142,6 +1156,8 @@ async function reconcilePlans(userId: string | null = null) {
     if (res.fixed.length || res.errors.length) { await audit(userId, 'plan_reconcile', res); for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, 'Deer Ager: plans were out of step with Stripe', `<p>The daily check ${res.fixed.length ? 'fixed these plans in Stripe: <b>' + res.fixed.map(eh).join(', ') + '</b>.' : ''} ${res.errors.length ? 'It could not update: <b>' + res.errors.map(eh).join('; ') + '</b>. Open Admin, Plans to review.' : ''}</p>`, 'plan_reconcile'); } }
   await setSetting('plan_check', JSON.stringify(res), null); return res; }
 if (!env.MOCK_MODELS) setInterval(() => reconcilePlans().catch((e: any) => console.error('plan reconcile', e?.message)), 24 * 3600e3);
+A.get('/errors', async c => c.json(await q('select sig,source,msg,n,first_at,last_at from app_errors order by last_at desc limit 50')));
+A.delete('/errors', async c => { await q('delete from app_errors'); await audit(c.get('user').id, 'errors_cleared', {}); return c.json({ ok: true }); });
 A.get('/plans/check', async c => c.json(JSON.parse((await getSetting('plan_check')) || 'null')));
 A.post('/plans/check', async c => c.json(await reconcilePlans(c.get('user').id)));
 A.get('/plans', async c => c.json(await q("select p.*,(select count(*)::int from users where plan_id=p.id) users from plans p where p.id not in ('free','lapsed') order by (p.interval='none') desc, (case when p.interval='year' then p.price_cents/12.0 else p.price_cents end), p.created_at nulls first")));
