@@ -842,6 +842,7 @@ r = await call('GET', '/admin/errors/summary', null, AD); ok('error summary coun
   r = await call('POST', '/admin/errors/' + l.sig, { severity: 'bogus' }, AD); ok('bad severity rejected', r.s === 400, r.s);
   r = await call('POST', '/admin/errors/' + l.sig, { status: 'resolved' }, AD); r = await call('GET', '/admin/errors', null, AD); ok('resolved errors drop off the open list', !r.j.some(x => x.sig === l.sig)); }
 r = await call('POST', '/admin/errors/nope', { status: 'resolved' }, A); ok('error actions are admin only', r.s === 403 || r.s === 401, r.s);
+for (const pg of ['/', '/how-it-works', '/deer-aging-guide', '/boone-and-crockett-score', '/methodology', '/faq', '/pricing']) { const h = await (await fetch(BASE + pg)).text(), m = h.match(/<meta name="description" content="([^"]*)"/); const L = m ? m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").length : 0; ok('meta description 25-160 chars on ' + pg, L >= 25 && L <= 160, L); }
 r = await call('DELETE', '/admin/errors', null, AD); ok('admin can clear the error list', r.s === 200, r.s);
 // payout-setup safety net: an unfinished biologist sign-up is visible, chased, and resumable
 r = await call('GET', '/admin/consults', null, AD);
