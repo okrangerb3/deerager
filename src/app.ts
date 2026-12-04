@@ -71,6 +71,7 @@ await db.query("alter table consults add column if not exists kind text default 
 await db.query('alter table users add column if not exists payout_state text'); await db.query('alter table users add column if not exists connect_remind_n int default 0'); await db.query('alter table users add column if not exists connect_reminded_at timestamptz');
 await db.query('create table if not exists nudges(user_id uuid references users(id) on delete cascade,kind text,ref text,n int default 0,last_at timestamptz,primary key(user_id,kind,ref))');
 await db.query('alter table nudges add column if not exists dismissed_at timestamptz');
+await db.query('alter table email_log add column if not exists resend_id text'); await db.query('alter table email_log add column if not exists delivery text'); await db.query('alter table email_log add column if not exists delivery_at timestamptz'); await db.query('create index if not exists email_log_at on email_log(at desc)');
 await db.query('alter table regions add column if not exists auto boolean default true');
 await db.query("update regions set shift=1,note='Tuned to one year older. East Texas results ran well under the real age; adjust with graded scans in Admin > Calibration.' where id='east_tx_pineywoods' and (note like 'Starting value%' or note like 'One year older%' or note like 'Two years older%' or note like 'Three years older%')");
 await db.query("update regions set shift=2,auto=false,note='Set to two years older by hand. East Texas results still ran under the real age; Auto-learning can take over from graded deer in Admin > Calibration.' where id='east_tx_pineywoods' and note like 'Tuned to one year older%'");
@@ -220,9 +221,9 @@ async function curveFor(u: any, buck: any) {
 async function mail(to: string, subject: string, body: string, kind = 'misc') {
   const key = await getSetting('resend_api_key'), from = (await getSetting('mail_from')) || 'Deer Ager <noreply@deerager.com>';
   const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#2d3a1f"><h2 style="font-family:Georgia,serif;font-style:italic">Deer <span style="color:#b8923a">Ager</span></h2>${body}<p style="color:#888;font-size:12px;margin-top:24px">Deer Ager results are estimates, not official ages or scores.</p></div>`;
-  let status = 'logged', error: string | null = null;
-  if (key) { try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, html }) }); status = r.ok ? 'sent' : 'failed'; if (!r.ok) error = (await r.text()).slice(0, 300); } catch (e: any) { status = 'failed'; error = String(e.message); } }
-  await q('insert into email_log(to_addr,subject,kind,status,error) values($1,$2,$3,$4,$5)', [to, subject, kind, status, error]); return status;
+  let status = 'logged', error: string | null = null, rid: string | null = null;
+  if (key) { try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, html }) }); status = r.ok ? 'sent' : 'failed'; if (!r.ok) error = (await r.text()).slice(0, 300); else rid = (await r.json().catch(() => ({})))?.id || null; } catch (e: any) { status = 'failed'; error = String(e.message); } }
+  await q('insert into email_log(to_addr,subject,kind,status,error,resend_id) values($1,$2,$3,$4,$5,$6)', [to, subject, kind, status, error, rid]); return status;
 }
 const mailTo = async (acc: { n: number; err?: string }, ...a: [string, string, string, string?]) => { const st = await mail(...a); if (st === 'sent' || (st === 'logged' && env.MOCK_MODELS)) acc.n++; else acc.err = st === 'logged' ? 'email_not_configured' : 'email_failed'; };
 const emailRes = (c: any, acc: { n: number; err?: string }, total: number) => acc.n ? c.json({ ok: true, sent: acc.n, failed: total - acc.n }) : c.json({ error: acc.err || 'email_failed' }, 502);
@@ -1365,6 +1366,19 @@ A.post('/benchmark/:scanId', async c => { const { truth_class } = await c.req.js
   const out = await Promise.all(configured().map(p => runModel(p, imgs, s.mode)));
   for (const r of out as any[]) await q('insert into model_runs(scan_id,provider,model,result,class,confidence,latency_ms,error,truth_class) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [s.id, r.provider, r.model, r.result || null, r.result ? classify(r.result).cls : null, r.result ? conf(r.result, s.mode) : null, r.ms, r.error || null, truth_class || 'unlabeled']); return c.json(out); });
 A.get('/benchmark/summary', async c => c.json(await q("select provider,count(*)::int n,round(avg((class=truth_class)::int)*100) exact_pct,round(avg(latency_ms)) ms from model_runs where truth_class is not null and truth_class<>'unlabeled' and error is null group by 1")));
+// Outbound email log: every email the app sends through Resend, with Resend's own delivery result (delivered, bounced, complained...) pulled on demand.
+A.get('/emails', async c => { const qs = c.req.query(), lim = Math.min(100, Math.max(10, +(qs.limit || 50))), where: string[] = [], args: any[] = [];
+  if (qs.q) { args.push('%' + qs.q.slice(0, 80) + '%'); where.push(`(to_addr ilike $${args.length} or subject ilike $${args.length} or kind ilike $${args.length})`); }
+  if (qs.status === 'problems') where.push("(status='failed' or delivery in ('bounced','complained','failed','suppressed'))"); else if (['sent', 'failed', 'logged'].includes(qs.status || '')) { args.push(qs.status); where.push(`status=$${args.length}`); }
+  if (qs.before && /^\d+$/.test(qs.before)) { args.push(qs.before); where.push(`id<$${args.length}`); }
+  const rows = await q(`select id,to_addr,subject,kind,status,error,resend_id,delivery,delivery_at,at from email_log ${where.length ? 'where ' + where.join(' and ') : ''} order by id desc limit ${lim + 1}`, args);
+  const [t] = await q("select count(*)::int total,count(*) filter (where status='sent')::int sent,count(*) filter (where status='failed')::int failed,count(*) filter (where status='logged')::int logged,count(*) filter (where delivery='delivered')::int delivered,count(*) filter (where delivery in ('bounced','complained','suppressed'))::int bad from email_log where at>now()-interval '7 days'");
+  return c.json({ rows: rows.slice(0, lim), more: rows.length > lim, week: t, resend_connected: !!(await getSetting('resend_api_key')) }); });
+A.post('/emails/refresh', async c => { const key = await getSetting('resend_api_key'); if (!key) return c.json({ updated: 0, resend_connected: false }); let n = 0;
+  for (const r of await q("select id,resend_id from email_log where resend_id is not null and at>now()-interval '7 days' and coalesce(delivery,'') not in ('delivered','bounced','complained','failed','suppressed') order by id desc limit 20")) {
+    try { const x = await fetch('https://api.resend.com/emails/' + r.resend_id, { headers: { authorization: 'Bearer ' + key } }); if (x.ok) { const j: any = await x.json(); if (j.last_event) { await q('update email_log set delivery=$1,delivery_at=now() where id=$2', [String(j.last_event).slice(0, 30), r.id]); n++; } } } catch { /* try again next time */ }
+    await new Promise(r2 => setTimeout(r2, 600)); }
+  return c.json({ updated: n, resend_connected: true }); });
 A.get('/audit', async c => c.json(await q('select * from audit order by at desc limit 200')));
 const newKey = () => 'dk_live_' + crypto.randomBytes(24).toString('hex');
 A.get('/partners', async c => c.json(await Promise.all((await q('select id,name,key_prefix,webhook_url,monthly_limit,active,created_at,(select count(*)::int from scans where partner_id=partners.id) total from partners order by created_at desc')).map(async (p: any) => ({ ...p, used: await monthUsed(p) })))));

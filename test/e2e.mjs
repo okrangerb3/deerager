@@ -866,4 +866,10 @@ ok('admin biologist list carries payout state and reminder count', r.s === 200 &
   r = await call('DELETE', '/me/todo/deer/' + kb, null, KT); ok('an empty deer can be removed from the reminder', r.s === 200 && r.j.removed === 1, r);
   r = await call('GET', '/me/todo', null, KT); ok('and then it no longer shows', !r.j.some(x => x.kind === 'buck_empty'), r.j);
   r = await call('DELETE', '/me/todo/deer/' + kb, null, A); ok('nobody else can remove it', r.s === 200 && r.j.removed === 0, r); }
+// outbound email log
+r = await call('GET', '/admin/emails', null, AD); ok('admin can read the outbound email log', r.s === 200 && Array.isArray(r.j.rows) && r.j.rows.length > 0 && r.j.rows.every(x => 'to_addr' in x && 'subject' in x && 'status' in x && 'delivery' in x) && r.j.week && typeof r.j.week.total === 'number', r.j.rows?.[0]);
+{ const one = r.j.rows[0]; r = await call('GET', '/admin/emails?q=' + encodeURIComponent(one.to_addr.slice(0, 6)), null, AD); ok('email log search finds it', r.s === 200 && r.j.rows.some(x => x.id === one.id), r.s);
+  r = await call('GET', '/admin/emails?status=problems', null, AD); ok('problems filter works', r.s === 200 && r.j.rows.every(x => x.status === 'failed' || ['bounced', 'complained', 'failed', 'suppressed'].includes(x.delivery)), r.j.rows?.length); }
+r = await call('GET', '/admin/emails', null, A); ok('email log is admin only', r.s === 403 || r.s === 401, r.s);
+r = await call('POST', '/admin/emails/refresh', null, AD); ok('delivery refresh runs', r.s === 200 && typeof r.j.updated === 'number', r);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); await db.end(); process.exit(fails ? 1 : 0);
