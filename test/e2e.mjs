@@ -32,7 +32,7 @@ for (const f of ['first_name', 'last_name', 'phone', 'city', 'state', 'zip']) { 
 r = await signup('a@test.com', { first_name: '<b>x</b>' }); ok('markup in name rejected', r.s === 400 && r.j.error === 'bad_name', r);
 r = await signup('a@test.com', { phone: '555-1234' }); ok('short phone rejected', r.s === 400 && r.j.error === 'bad_phone', r);
 r = await signup('a@test.com', { address: '1' }); ok('short address rejected', r.s === 400 && r.j.error === 'bad_address', r);
-r = await signup('a@test.com'); ok('signup ok', r.s === 200 && r.j.token, r); const A = r.j.token;
+r = await signup('a@test.com'); ok('signup ok', r.s === 200 && r.j.token, r); let A = r.j.token;
 r = await signup('A@test.com'); ok('duplicate email blocked (case-insensitive)', r.s === 409, r);
 r = await call('GET', '/me', null, A); ok('new user: stage verify, no scan, profile saved', r.j.stage === 'pay' && r.j.can_scan === false && r.j.state === 'TX' && !r.j.pw && !r.j.verify_token, r.j);
 ok('confirmation email logged', (await db.query("select 1 from email_log where to_addr='a@test.com' and kind='verify'")).rowCount === 1);
@@ -254,6 +254,18 @@ r = await call('POST', '/reset', { token: 'rtok', password: 'brand-new-pass-1' }
 r = await call('POST', '/reset', { token: 'rtok', password: 'another-pass-123' }); ok('reset link is single use', r.s === 400, r);
 r = await call('POST', '/login', { email: 'a@test.com', password: P.password }); ok('old password no longer works', r.s === 401, r);
 r = await call('POST', '/login', { email: 'a@test.com', password: 'brand-new-pass-1' }); ok('new password works', r.s === 200, r); const A2 = r.j.token;
+r = await call('GET', '/me', null, A); ok('password reset signs out older sessions', r.s === 401, r.s); A = A2;
+r = await call('GET', '/me', null, A2); ok('the new session works', r.s === 200, r.s);
+ok('password-changed notice emailed', (await db.query("select 1 from email_log where to_addr='a@test.com' and kind='security'")).rowCount >= 1);
+r = await signup('a@test.com'); ok('duplicate email refused with email_taken', r.s === 409 && r.j.error === 'email_taken', r);
+r = await signup('  A@TEST.com '); ok('duplicate email refused whatever the capitalisation/spaces', r.s === 409 && r.j.error === 'email_taken', r);
+ok('no second account was created', (await db.query("select count(*)::int n from users where lower(email)='a@test.com'")).rows[0].n === 1);
+r = await call('POST', '/login', { email: '  A@Test.com ', password: 'brand-new-pass-1' }); ok('sign-in ignores capitalisation and spaces', r.s === 200, r);
+await db.query("update users set email_verified_at=null where id=$1", [aid]); r = await signup('a@test.com'); ok('duplicate of an unconfirmed account says so', r.s === 409 && r.j.unverified === true, r); await db.query("update users set email_verified_at=now() where id=$1", [aid]);
+try { await db.query("insert into users(email,pw) values('A@test.COM','x')"); ok('database refuses case-variant duplicate emails', false); } catch (e) { ok('database refuses case-variant duplicate emails', e.code === '23505', e.message); }
+r = await call('POST', '/password', { current: 'brand-new-pass-1', password: 'brand-new-pass-1' }, A2); ok('new password must differ from the old', r.s === 400 && r.j.error === 'same_password', r);
+r = await call('POST', '/password', { current: 'wrong-wrong-wrong', password: 'changed-pass-1234' }, A2); ok('change password needs the current one', r.s === 401, r);
+
 r = await call('POST', '/forgot', { email: 'nobody@test.com' }); ok('forgot password does not reveal unknown emails', r.s === 200, r);
 r = await call('PUT', '/admin/plans/monthly', { price_cents: 999 }, AD); r = await call('GET', '/plans'); ok('admin plan change visible to customers', r.j.find(p => p.id === 'monthly').price_cents === 999, r.j);
 r = await call('PATCH', `/admin/users/${bidU}`, { status: 'suspended' }, AD); r = await call('GET', '/me', null, B); ok('suspended user blocked', r.s === 403, r);
