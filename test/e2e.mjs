@@ -835,6 +835,13 @@ r = await call('GET', '/admin/plans/check', null, A); ok('plan check is admin on
 // server error watch
 r = await call('GET', '/admin/errors', null, AD); ok('admin can read the server error list', r.s === 200 && Array.isArray(r.j), r.s);
 r = await call('GET', '/admin/errors', null, A); ok('server errors are admin only', r.s === 403 || r.s === 401, r.s);
+console.error('database connection terminated e2e-critical-probe'); console.error('upload skipped e2e-low-probe ignored'); await new Promise(r => setTimeout(r, 600));
+r = await call('GET', '/admin/errors', null, AD); { const rk = { critical: 0, high: 1, medium: 2, low: 3 }; ok('errors are sorted most urgent first', r.s === 200 && r.j.every((x, i) => i === 0 || rk[r.j[i - 1].severity] <= rk[x.severity]) && r.j.every(x => x.severity && x.status), r.j.map(x => x.severity)); }
+r = await call('GET', '/admin/errors/summary', null, AD); ok('error summary counts by severity', r.s === 200 && ['critical', 'high', 'medium', 'low'].every(k => typeof r.j[k] === 'number'), r.j);
+{ const l = (await call('GET', '/admin/errors', null, AD)).j[0]; r = await call('POST', '/admin/errors/' + l.sig, { status: 'acknowledged', severity: 'low' }, AD); ok('admin can acknowledge and re-prioritise an error', r.s === 200 && r.j.status === 'acknowledged' && r.j.severity === 'low', r.j);
+  r = await call('POST', '/admin/errors/' + l.sig, { severity: 'bogus' }, AD); ok('bad severity rejected', r.s === 400, r.s);
+  r = await call('POST', '/admin/errors/' + l.sig, { status: 'resolved' }, AD); r = await call('GET', '/admin/errors', null, AD); ok('resolved errors drop off the open list', !r.j.some(x => x.sig === l.sig)); }
+r = await call('POST', '/admin/errors/nope', { status: 'resolved' }, A); ok('error actions are admin only', r.s === 403 || r.s === 401, r.s);
 r = await call('DELETE', '/admin/errors', null, AD); ok('admin can clear the error list', r.s === 200, r.s);
 // payout-setup safety net: an unfinished biologist sign-up is visible, chased, and resumable
 r = await call('GET', '/admin/consults', null, AD);

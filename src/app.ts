@@ -44,6 +44,7 @@ create table if not exists photos(id uuid primary key default gen_random_uuid(),
 create table if not exists model_runs(id bigserial primary key,scan_id uuid references scans(id) on delete cascade,provider text,model text,result jsonb,class text,latency_ms int,error text,truth_class text,created_at timestamptz default now());
 create table if not exists audit(id bigserial primary key,actor uuid,action text,detail jsonb,at timestamptz default now());
 create table if not exists app_errors(sig text primary key,source text,msg text,n int default 1,first_at timestamptz default now(),last_at timestamptz default now(),mailed_at timestamptz);
+alter table app_errors add column if not exists severity text default 'medium'; alter table app_errors add column if not exists status text default 'open'; alter table app_errors add column if not exists sev_set boolean default false; alter table app_errors add column if not exists handled_at timestamptz; alter table app_errors add column if not exists handled_by uuid;
 create table if not exists settings(key text primary key,value text not null,secret bool default false,updated_at timestamptz default now(),updated_by uuid);
 create table if not exists email_log(id bigserial primary key,to_addr text,subject text,kind text,status text,error text,at timestamptz default now());
 create table if not exists visits(id bigserial primary key,at timestamptz default now(),path text,ref text,utm_source text,utm_medium text,utm_campaign text,visitor text,device text,country text,landing bool default false);
@@ -728,12 +729,22 @@ V1.post('/capture-links', async c => { const p = c.get('partner'), b = await c.r
 app.route('/api/v1', V1);
 // Server error watch: every console.error, unhandled route error and crash is grouped here, shown in Admin, and emailed to admins (at most once every 6 hours per kind of error), so Railway problems are never found by accident.
 let inErr = false;
+const SEV_MAIL_MS: Record<string, number> = { critical: 3600e3, high: 6 * 3600e3, medium: 24 * 3600e3 }; // low is never emailed
+function errSeverity(source: string, msg: string): 'critical' | 'high' | 'medium' | 'low' {
+  const m = msg.toLowerCase();
+  if (/uncaught exception|out of memory|heap|econnrefused.*(5432|postgres)|connection terminated|too many clients|database|relation ".*" does not exist|password authentication|stripe.*(signature|webhook)|webhook.*(signature|failed)|charge|payout|transfer|refund|invoice|subscription|billing|payment|fatal|segfault/.test(m)) return 'critical';
+  if (/unhandled|unhandled rejection|500|vision|model|anthropic|openai|gemini|s3|bucket|upload|resend|email send|reconcile/.test(m)) return 'high';
+  if (/timeout|timed out|rate limit|429|econnreset|fetch failed|retry|temporar/.test(m)) return 'medium';
+  return /skipped|ignored|deprecated|warn/.test(m) ? 'low' : 'medium';
+}
 async function recordError(source: string, msg: string) {
   if (inErr) return; inErr = true;
-  try { msg = msg.slice(0, 1500); const sig = crypto.createHash('sha1').update(source + msg.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 160)).digest('hex').slice(0, 16);
-    const [r] = await q('insert into app_errors(sig,source,msg) values($1,$2,$3) on conflict(sig) do update set n=app_errors.n+1,last_at=now(),msg=excluded.msg returning n,mailed_at', [sig, source, msg]);
-    if (!env.MOCK_MODELS && (!r.mailed_at || Date.now() - new Date(r.mailed_at).getTime() > 6 * 3600e3)) { await q('update app_errors set mailed_at=now() where sig=$1', [sig]);
-      for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, 'Deer Ager server error: ' + msg.slice(0, 70), `<p>The server logged an error (${eh(source)}, seen ${r.n} time(s) so far):</p><pre style="white-space:pre-wrap">${eh(msg)}</pre><p>See Admin, Overview, Server errors. You get at most one email every 6 hours per kind of error.</p>`, 'server_error'); }
+  try { msg = msg.slice(0, 1500); const sig = crypto.createHash('sha1').update(source + msg.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 160)).digest('hex').slice(0, 16), sev = errSeverity(source, msg);
+    // a repeat of something marked fixed re-opens it; a manually-set severity is kept; bad things that keep happening are escalated
+    const [r] = await q("insert into app_errors(sig,source,msg,severity) values($1,$2,$3,$4) on conflict(sig) do update set n=app_errors.n+1,last_at=now(),msg=excluded.msg,status=case when app_errors.status='resolved' then 'open' else app_errors.status end,severity=case when app_errors.sev_set then app_errors.severity when app_errors.n+1>=25 and app_errors.severity in ('low','medium') then 'high' when app_errors.n+1>=100 and app_errors.severity='high' then 'critical' else app_errors.severity end returning n,mailed_at,severity,status", [sig, source, msg, sev]);
+    const gap = SEV_MAIL_MS[r.severity];
+    if (!env.MOCK_MODELS && gap && r.status !== 'acknowledged' && (!r.mailed_at || Date.now() - new Date(r.mailed_at).getTime() > gap)) { await q('update app_errors set mailed_at=now() where sig=$1', [sig]);
+      for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, `Deer Ager ${r.severity.toUpperCase()} error: ` + msg.slice(0, 70), `<p><b>${eh(r.severity.toUpperCase())}</b> - the server logged an error (${eh(source)}, seen ${r.n} time(s) so far):</p><pre style="white-space:pre-wrap">${eh(msg)}</pre><p>See Admin, Overview, Server errors, to acknowledge or resolve it. Critical errors email at most hourly, high every 6 hours, medium daily; low ones are only listed. Acknowledged errors stop emailing.</p>`, 'server_error'); }
   } catch { /* never let error reporting break the app */ } finally { inErr = false; }
 }
 { const ce = console.error.bind(console); console.error = (...a: any[]) => { ce(...a); const m = a.map(x => typeof x === 'string' ? x : x?.stack || x?.message || JSON.stringify(x)).join(' '); if (m.length > 8) void recordError('log', m); }; }
@@ -1236,7 +1247,13 @@ async function reconcilePlans(userId: string | null = null) {
     if (res.fixed.length || res.errors.length) { await audit(userId, 'plan_reconcile', res); for (const a of await q("select email from users where role='admin' and status='active'")) await mail(a.email, 'Deer Ager: plans were out of step with Stripe', `<p>The daily check ${res.fixed.length ? 'fixed these plans in Stripe: <b>' + res.fixed.map(eh).join(', ') + '</b>.' : ''} ${res.errors.length ? 'It could not update: <b>' + res.errors.map(eh).join('; ') + '</b>. Open Admin, Plans to review.' : ''}</p>`, 'plan_reconcile'); } }
   await setSetting('plan_check', JSON.stringify(res), null); return res; }
 if (!env.MOCK_MODELS) setInterval(() => reconcilePlans().catch((e: any) => console.error('plan reconcile', e?.message)), 24 * 3600e3);
-A.get('/errors', async c => c.json(await q('select sig,source,msg,n,first_at,last_at from app_errors order by last_at desc limit 50')));
+A.get('/errors', async c => { const st = c.req.query('status'); const rows = await q(`select sig,source,msg,n,first_at,last_at,severity,status,handled_at from app_errors ${st === 'all' ? '' : "where status<>'resolved'"} order by case status when 'resolved' then 3 else 0 end, case severity when 'critical' then 0 when 'high' then 1 when 'medium' then 2 else 3 end, case status when 'acknowledged' then 1 else 0 end, last_at desc limit 100`); return c.json(rows); });
+A.get('/errors/summary', async c => { const cnt = await q("select severity,count(*)::int n from app_errors where status='open' group by 1"); const o: any = { critical: 0, high: 0, medium: 0, low: 0 }; for (const r of cnt) o[r.severity] = r.n; return c.json(o); });
+A.post('/errors/:sig', async c => { const b = await c.req.json().catch(() => ({})), u = c.get('user'); const sig = c.req.param('sig');
+  if (b.status && !['open', 'acknowledged', 'resolved'].includes(b.status)) return c.json({ error: 'invalid_status' }, 400);
+  if (b.severity && !['critical', 'high', 'medium', 'low'].includes(b.severity)) return c.json({ error: 'invalid_severity' }, 400);
+  const [r] = await q("update app_errors set status=coalesce($2,status),severity=coalesce($3,severity),sev_set=sev_set or $3::text is not null,handled_at=case when $2::text is not null then now() else handled_at end,handled_by=case when $2::text is not null then $4::uuid else handled_by end where sig=$1 returning sig,status,severity", [sig, b.status || null, b.severity || null, u.id]);
+  if (!r) return c.json({ error: 'not_found' }, 404); await audit(u.id, 'error_' + (b.status || 'severity'), { sig, ...b }); return c.json(r); });
 A.delete('/errors', async c => { await q('delete from app_errors'); await audit(c.get('user').id, 'errors_cleared', {}); return c.json({ ok: true }); });
 A.get('/plans/check', async c => c.json(JSON.parse((await getSetting('plan_check')) || 'null')));
 A.post('/plans/check', async c => c.json(await reconcilePlans(c.get('user').id)));
