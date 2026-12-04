@@ -259,7 +259,9 @@ const STAFF = (u: any) => u.role === 'admin' || u.role === 'biologist';
 const canScan = (u: any) => STAFF(u) || (ACTIVE.includes(u.sub_status) && (u.sub_status !== 'trialing' || !u.trial_scans || u.scans_used < u.trial_scans));
 const dataOk = (u: any) => STAFF(u) || u.lifetime_data || [...ACTIVE, 'past_due'].includes(u.sub_status);
 const stage = (u: any) => (STAFF(u) || ACTIVE.includes(u.sub_status) || u.sub_status === 'past_due') ? 'ready' : 'pay';
-const view = (u: any) => { const { pw, verify_token, reset_token, reset_expires, ...v } = u; return { ...v, stage: stage(u), can_scan: canScan(u), data_locked: !dataOk(u) }; };
+// Accounts made by an admin, an invite or a partner can lack the details sign-up requires. Everyone but admins, biologists (Stripe collects their details) and the partner API's service accounts must finish them before using the app.
+const profileGap = (u: any) => u.role === 'admin' || u.role === 'biologist' || u.last_name === '(Partner API)' ? [] : FIELDS.filter(f => !String(u[f] ?? '').trim());
+const view = (u: any) => { const { pw, verify_token, reset_token, reset_expires, ...v } = u; return { ...v, stage: stage(u), can_scan: canScan(u), data_locked: !dataOk(u), profile_incomplete: profileGap(u).length > 0, profile_missing: profileGap(u) }; };
 const auth = async (c: any, next: any) => {
   try { const p: any = jwt.verify((c.req.header('authorization') || '').replace('Bearer ', ''), env.JWT_SECRET!); if (p.scope === 'print' && c.req.method !== 'GET') return c.json({ error: 'forbidden' }, 403); // a short-lived print link can only read
     const [u] = await q("select u.*,(select trial_scans from plans where id=u.plan_id) trial_scans,(select trial_days from plans where id=u.plan_id) trial_days from users u where u.id=$1", [p.id]);
@@ -317,11 +319,12 @@ app.post('/api/signup', async c => { if (limited(c, 'signup', 8)) return c.json(
 app.post('/api/login', async c => { if (limited(c, 'login', 12)) return c.json({ error: 'rate_limited' }, 429); const b = await c.req.json();
   const [u] = await q('select * from users where lower(email)=$1', [normEmail(b.email)]);
   if (u?.locked_until && new Date(u.locked_until) > new Date()) return c.json({ error: 'account_locked' }, 423); // PCI DSS 4.0 (8.3.4): lock the account after repeated failed sign-ins
+  if (u && u.status !== 'active' && bcrypt.compareSync(String(b.password || ''), u.pw)) return c.json({ error: 'account_disabled' }, 403);
   if (u && bcrypt.compareSync(String(b.password || ''), u.pw)) { if (u.failed_logins || u.locked_until) await q('update users set failed_logins=0,locked_until=null where id=$1', [u.id]); return c.json({ token: sign(u) }); }
   if (u) { const [f] = await q("update users set failed_logins=failed_logins+1,locked_until=case when failed_logins+1>=10 then now()+interval '30 minutes' else locked_until end where id=$1 returning failed_logins", [u.id]); if (f.failed_logins >= 10) { await audit(u.id, 'account_locked', {}); await q('update users set failed_logins=0 where id=$1', [u.id]); } }
   return c.json({ error: 'bad_credentials' }, 401); });
 app.get('/api/verify', async c => { const t = c.req.query('token') || ''; const r = await q('update users set email_verified_at=now(),verify_token=null where verify_token=$1 returning id', [sha(t)]); if (c.req.query('json')) return c.json({ ok: r.length > 0 }); return c.redirect('/?verified=' + (r.length ? '1' : '0')); });
-app.post('/api/forgot', async c => { if (limited(c, 'forgot', 6)) return c.json({ error: 'rate_limited' }, 429); const { email } = await c.req.json(); const [u] = await q('select * from users where lower(email)=$1', [normEmail(email)]); if (u) await sendReset(u); return c.json({ ok: true }); });
+app.post('/api/forgot', async c => { if (limited(c, 'forgot', 6)) return c.json({ error: 'rate_limited' }, 429); const { email } = await c.req.json(); const [u] = await q('select * from users where lower(email)=$1', [normEmail(email)]); if (u && u.status === 'active') await sendReset(u); return c.json({ ok: true }); });
 app.post('/api/reset', async c => { if (limited(c, 'reset', 10)) return c.json({ error: 'rate_limited' }, 429); const { token, password } = await c.req.json(); if (String(password || '').length < MINPW) return c.json({ error: 'weak_password' }, 400);
   const r = await q('update users set pw=$1,reset_token=null,reset_expires=null,pw_changed_at=now(),failed_logins=0,locked_until=null,email_verified_at=coalesce(email_verified_at,now()) where reset_token=$2 and reset_expires>now() returning id,email,first_name', [bcrypt.hashSync(password, 12), sha(token || '')]); if (!r.length) return c.json({ error: 'bad_token' }, 400); await audit(r[0].id, 'password_reset', {}); void pwNotice(r[0]); return c.json({ ok: true }); });
 async function pwNotice(u: any) { await mail(u.email, 'Your Deer Ager password was changed', `<p>Hi ${eh(u.first_name)}, your Deer Ager password was just changed and any other devices were signed out.</p><p>If this was not you, reset your password right away at ${eh(env.APP_URL || '')} and contact support.</p>`, 'security').catch(() => {}); }
@@ -341,7 +344,7 @@ app.post('/api/me/delete', auth, async c => { if (limited(c, 'delacct', 5)) retu
   if (!bcrypt.compareSync(String(b.password || ''), u.pw)) return c.json({ error: 'bad_credentials' }, 401);
   if ((await q("select 1 from consults where hunter_id=$1 and status in ('open','claimed','needs_info') limit 1", [u.id])).length) return c.json({ error: 'open_consult' }, 409); // a paid biologist request in progress must be finished or cancelled first
   const keys = (await q("select s3_key k from photos where scan_id in (select id from scans where user_id=$1) union select s3_key from buck_photos where buck_id in (select id from bucks where user_id=$1) union select s3_key from club_bylaws where owner_id=$1", [u.id])).map((r: any) => r.k).filter(Boolean);
-  const st = await getStripe(); if (st) { try { if (u.stripe_sub) await st.subscriptions.cancel(u.stripe_sub); } catch (e: any) { console.error('delete account: cancel sub', e.message); } try { if (u.stripe_customer) await st.customers.del(u.stripe_customer); } catch (e: any) { console.error('delete account: delete customer', e.message); } }
+  try { await stripeCleanup(u, { del: true }); } catch (e: any) { console.error('delete account: stripe cleanup failed, nothing deleted:', e.message); return c.json({ error: 'stripe_failed' }, 502); } // never delete the account while a subscription could keep billing
   try { await q('delete from club_officers where user_id=$1', [u.id]); await q('delete from users where id=$1', [u.id]); } catch (e: any) { console.error('delete account failed', e.message); return c.json({ error: 'server_error' }, 500); }
   for (const k of keys) { try { await s3.file(k).delete(); } catch {} }
   await audit(null, 'account_deleted', { email_hash: sha(u.email.toLowerCase()).slice(0, 12) }); return c.json({ ok: true }); });
@@ -567,6 +570,7 @@ async function uploadCap(u: any, buckId: string | null = null, rerun = false): P
 const capFail = (c: any, e: any) => c.json(e, 429);
 async function ingest(c: any, u: any, x: any = {}): Promise<any> {
   const f: any = await c.req.parseBody({ all: true }), mode = x.mode || f.mode, files = [].concat(f.photos || []);
+  if (profileGap(u).length) return c.json({ error: 'profile_incomplete' }, 400);
   if (!canScan(u) && !(f.retake_of && ACTIVE.includes(u.sub_status))) return c.json({ error: 'subscription_required' }, 402); // a free retake is allowed even when trial scans are used up
   if (!['jaw', 'deer', 'bc'].includes(mode) || (!files.length && !f.reuse_scan) || files.length > 8) return c.json({ error: 'invalid_input' }, 400);
   if ((f.reuse_scan || f.retake_of) && mode === 'jaw') { const [rs] = await q('select buck_id from scans where id=$1 and user_id=$2', [f.reuse_scan || f.retake_of, u.id]); if (rs?.buck_id && await bioAged(rs.buck_id)) return c.json({ error: 'already_aged' }, 409); }
@@ -603,6 +607,7 @@ async function ingest(c: any, u: any, x: any = {}): Promise<any> {
   const labels = ([] as any[]).concat(f.labels || []).map((x: any) => String(x).slice(0, 80)); if (labels.length === files.length && files.length && mode !== 'bc') (imgs as any).note = `\n\nThe first ${files.length} photo(s), in order, are: ${labels.map((l: string, i: number) => `${i + 1} = ${l}`).join('; ')}. Use the angled and close-up views to judge cusp height and the dentine-to-enamel ratio; a straight-on view can hide wear.` + ((imgs as any).note || '');
   if (dfiles.length + nField) (imgs as any).note = ((imgs as any).note || '') + `\n\nNOTE: the last ${dfiles.length + nField} photo(s) show the live animal (not the jaw). Use them only as weak supporting evidence for body condition and size; the jaw tooth wear takes precedence, and do not raise confidence because of them.\n\n`;
   let retake: any = null; if (f.retake_of) { [retake] = await q('select id from scans where id=$1 and user_id=$2 and mode=$3 and retake_of is null and not exists(select 1 from scans r where r.retake_of=scans.id)', [f.retake_of, u.id, mode]); } // one free retake per scan, so a bad photo never costs a trial scan
+  if (profileGap(u).length) return c.json({ error: 'profile_incomplete' }, 400);
   if (!canScan(u) && !retake) return c.json({ error: 'subscription_required' }, 402);
   const [s] = await q('insert into scans(user_id,buck_id,mode,flags,partner_id,ext,retake_of,counted,reuse_of) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *', [u.id, buck?.id || null, mode, { usable: false, pending: true }, x.partner_id || null, x.ext || null, retake?.id || null, !!retake, reuseOf]); // saved before analysis so photos are never orphaned
   for (const [i, p] of stored.entries()) await q('insert into photos(scan_id,s3_key,slot,bytes,sha,phash) values($1,$2,$3,$4,$5,$6)', [s.id, p.key, i, p.bytes, p.sha, p.phash || null]);
@@ -1192,7 +1197,71 @@ A.get('/users/:id', async c => { const id = c.req.param('id'), [u] = await q(`se
   return c.json({ user: u, scans: await q('select s.id,s.mode,s.class,s.confidence,s.flags,s.created_at,b.name buck from scans s left join bucks b on b.id=s.buck_id where s.user_id=$1 order by s.created_at desc limit 100', [id]), bucks: await q('select * from bucks where user_id=$1 order by created_at desc', [id]), emails: await q('select kind,subject,status,at from email_log where to_addr=(select email from users where id=$1) order by at desc limit 20', [id]) }); });
 A.get('/scans/:id', async c => { const [s] = await q('select * from scans where id=$1', [c.req.param('id')]); if (!s) return c.json({ error: 'not_found' }, 404); const ph = await q('select s3_key from photos where scan_id=$1 order by slot', [s.id]);
   return c.json({ ...(await report(s, true)), notes: s.notes, photos: ph.map((p: any) => s3.file(p.s3_key).presign({ expiresIn: 3600 })) }); });
-A.patch('/users/:id', async c => { const b = await c.req.json(), id = c.req.param('id'); await q('update users set status=coalesce($1,status),role=coalesce($2,role),lifetime_data=coalesce($3,lifetime_data) where id=$4', [b.status, b.role, b.lifetime_data, id]); if ('payout_pct' in b) { const v = b.payout_pct === null || b.payout_pct === '' ? null : Math.max(0, Math.min(100, Math.round(+b.payout_pct))); await q('update users set payout_pct=$1 where id=$2', [Number.isFinite(v as number) ? v : null, id]); } await audit(c.get('user').id, 'user_update', { target: id, ...b }); return c.json({ ok: true }); });
+A.patch('/users/:id', async c => { const b = await c.req.json(), id = c.req.param('id');
+  if (b.status) { const r = b.status === 'active' ? await enableAccount(c.get('user').id, id) : await disableAccount(c.get('user').id, id, String(b.reason || 'admin')); if (r.error) return c.json(r, r.status || 409); delete b.status; } // status changes go through the guarded routines below
+  await q('update users set role=coalesce($1,role),lifetime_data=coalesce($2,lifetime_data) where id=$3', [b.role, b.lifetime_data, id]); if ('payout_pct' in b) { const v = b.payout_pct === null || b.payout_pct === '' ? null : Math.max(0, Math.min(100, Math.round(+b.payout_pct))); await q('update users set payout_pct=$1 where id=$2', [Number.isFinite(v as number) ? v : null, id]); } await audit(c.get('user').id, 'user_update', { target: id, ...b }); return c.json({ ok: true }); });
+// ---- disable / re-enable / delete an account, with Stripe kept in step so nothing keeps billing or lingers
+// Stripe side of closing an account. Anything that fails stops the whole thing BEFORE we touch our own records, so we never end up with a deleted user who is still being billed.
+const stripeGone = (e: any) => e?.code === 'resource_missing' || /No such/i.test(e?.message || '');
+async function stripeCleanup(u: any, o: { del: boolean }) {
+  const st = await getStripe(), did: string[] = []; if (!st) return did;
+  try {
+    const subs = new Set<string>(); if (u.stripe_sub) subs.add(u.stripe_sub);
+    if (u.stripe_customer) { try { for (const x of (await st.subscriptions.list({ customer: u.stripe_customer, status: 'all', limit: 20 })).data) if (!['canceled', 'incomplete_expired'].includes(x.status)) subs.add(x.id); } catch (e: any) { if (!stripeGone(e)) throw e; } }
+    for (const id of subs) { try { await st.subscriptions.cancel(id); did.push('subscription ' + id + ' canceled'); } catch (e: any) { if (!stripeGone(e) && !/already.*cancel|canceled/i.test(e?.message || '')) throw e; } }
+    if (o.del && u.stripe_customer) { try { await st.customers.del(u.stripe_customer); did.push('customer ' + u.stripe_customer + ' deleted'); } catch (e: any) { if (!stripeGone(e)) throw e; } }
+    if (o.del && u.stripe_connect_id) { try { const bal = await st.balance.retrieve({ stripeAccount: u.stripe_connect_id }); const left = [...bal.available, ...bal.pending].reduce((n: number, x: any) => n + x.amount, 0); if (left !== 0) throw Object.assign(new Error('The payout account still holds a balance (' + (left / 100).toFixed(2) + '). Let it pay out first.'), { blocked: true });
+      await st.accounts.del(u.stripe_connect_id); did.push('payout account ' + u.stripe_connect_id + ' removed'); } catch (e: any) { if (!stripeGone(e)) throw e; } }
+  } catch (e: any) { throw Object.assign(new Error(e?.message || 'Stripe error'), { stripeStep: did, blocked: e?.blocked }); }
+  return did;
+}
+async function accountImpact(adminId: string, id: string) {
+  const [u] = await q('select * from users where id=$1', [id]); if (!u) return null;
+  const n = async (sql: string) => +(((await q(sql, [id]))[0] || {}).n || 0), blockers: string[] = [], warnings: string[] = [], delBlockers: string[] = [];
+  const members = await n("select count(*)::int n from users where club_owner_id=$1"), openHunter = await n("select count(*)::int n from consults where hunter_id=$1 and status in ('open','claimed','needs_info')"), bioHistory = await n('select count(*)::int n from consults where biologist_id=$1'), bioActive = await n("select count(*)::int n from consults where biologist_id=$1 and status in ('claimed','needs_info')");
+  const [admins] = await q("select count(*)::int n from users where role='admin' and status='active'");
+  if (u.id === adminId) blockers.push('You cannot disable or delete your own account.');
+  if (u.role === 'admin') blockers.push(admins.n <= 1 && u.status === 'active' ? 'This is the last active admin. Make another admin first.' : 'This is an admin account. Change its role to a regular user first.');
+  if (openHunter) delBlockers.push(openHunter + ' biologist request(s) in progress. Finish or cancel them first.');
+  if (members) { delBlockers.push(members + ' club member(s)/officer(s) use this club. Move or remove them first.'); warnings.push(members + ' club member(s) lose access while this club owner is disabled.'); }
+  if (bioHistory) delBlockers.push('This biologist has ' + bioHistory + ' consult record(s) that must be kept. Disable the account instead.');
+  if (bioActive) warnings.push(bioActive + ' claimed request(s) will be released back to the open queue.');
+  if (u.stripe_sub || u.stripe_customer) warnings.push('Stripe: any active subscription is canceled immediately' + (u.stripe_customer ? ', and on delete the Stripe customer is removed' : '') + '. No refund is issued.');
+  if (u.stripe_connect_id) warnings.push('Stripe: the biologist payout account ' + u.stripe_connect_id + ' is removed on delete (only if its balance is zero).');
+  return { user: { id: u.id, email: u.email, name: `${u.first_name || ''} ${u.last_name || ''}`.trim(), role: u.role, status: u.status, plan_id: u.plan_id, sub_status: u.sub_status },
+    stripe: { customer: u.stripe_customer || null, subscription: u.stripe_sub || null, connect: u.stripe_connect_id || null }, counts: { scans: await n('select count(*)::int n from scans where user_id=$1'), bucks: await n('select count(*)::int n from bucks where user_id=$1'), club_members: members, open_requests: openHunter },
+    can_disable: !blockers.length, can_delete: !blockers.length && !delBlockers.length, blockers: blockers, delete_blockers: delBlockers, warnings };
+}
+async function disableAccount(adminId: string, id: string, reason: string): Promise<any> {
+  const im = await accountImpact(adminId, id); if (!im) return { error: 'not_found', status: 404 }; if (!im.can_disable) return { error: 'blocked', blockers: im.blockers, status: 409 };
+  const [u] = await q('select * from users where id=$1', [id]); let did: string[] = [];
+  try { did = await stripeCleanup(u, { del: false }); } catch (e: any) { await audit(adminId, 'disable_failed', { target: id, stripe: e.message }); return { error: 'stripe_failed', detail: e.message, status: 502 }; }
+  const released = u.role === 'biologist' ? await releaseActive(id) : 0;
+  await q("update users set status='suspended',pw_changed_at=now(),sub_status=case when $2 then 'canceled' else sub_status end,cancel_at_end=false where id=$1", [id, did.some(x => x.startsWith('subscription'))]);
+  await audit(adminId, 'account_disabled', { target: id, reason: reason.slice(0, 300), stripe: did, released });
+  void mail(u.email, 'Your Deer Ager account has been disabled', `<p>Hi ${eh(u.first_name)}, your Deer Ager account has been disabled${did.some(x => x.startsWith('subscription')) ? ' and your subscription was canceled, so you will not be billed again' : ''}.</p><p>If you think this is a mistake, please reply to this email or contact support.</p>`, 'security').catch(() => {});
+  return { ok: true, stripe: did, released };
+}
+async function enableAccount(adminId: string, id: string): Promise<any> {
+  const [u] = await q('select * from users where id=$1', [id]); if (!u) return { error: 'not_found', status: 404 };
+  await q("update users set status='active' where id=$1", [id]); await audit(adminId, 'account_enabled', { target: id });
+  void mail(u.email, 'Your Deer Ager account is active again', `<p>Hi ${eh(u.first_name)}, your Deer Ager account is active again. You can sign in now. If you had a paid plan, you will need to choose a plan again.</p>`, 'security').catch(() => {});
+  return { ok: true };
+}
+A.get('/users/:id/impact', async c => { const r = await accountImpact(c.get('user').id, c.req.param('id')); return r ? c.json(r) : c.json({ error: 'not_found' }, 404); });
+A.post('/users/:id/disable', async c => { const b = await c.req.json().catch(() => ({})); if (String(b.reason || '').trim().length < 3) return c.json({ error: 'reason_required' }, 400); const r = await disableAccount(c.get('user').id, c.req.param('id'), String(b.reason)); return r.error ? c.json(r, r.status || 409) : c.json(r); });
+A.post('/users/:id/enable', async c => { const r = await enableAccount(c.get('user').id, c.req.param('id')); return r.error ? c.json(r, r.status || 409) : c.json(r); });
+A.delete('/users/:id', async c => { const adminId = c.get('user').id, id = c.req.param('id'), b = await c.req.json().catch(() => ({}));
+  const im = await accountImpact(adminId, id); if (!im) return c.json({ error: 'not_found' }, 404);
+  if (!im.can_delete) return c.json({ error: 'blocked', blockers: [...im.blockers, ...im.delete_blockers] }, 409);
+  if (normEmail(b.confirm_email) !== normEmail(im.user.email)) return c.json({ error: 'confirm_email_mismatch' }, 400);
+  if (String(b.reason || '').trim().length < 3) return c.json({ error: 'reason_required' }, 400);
+  const [u] = await q('select * from users where id=$1', [id]);
+  const keys = (await q("select s3_key k from photos where scan_id in (select id from scans where user_id=$1) union select s3_key from buck_photos where buck_id in (select id from bucks where user_id=$1) union select s3_key from club_bylaws where owner_id=$1", [id])).map((r: any) => r.k).filter(Boolean);
+  let did: string[] = []; try { did = await stripeCleanup(u, { del: true }); } catch (e: any) { await audit(adminId, 'delete_failed', { target: id, stripe: e.message, done: e.stripeStep }); return c.json({ error: 'stripe_failed', detail: e.message, done: e.stripeStep }, e.blocked ? 409 : 502); }
+  try { await q('delete from club_officers where user_id=$1', [id]); await q('delete from users where id=$1', [id]); } catch (e: any) { console.error('admin delete account failed', e?.message); await audit(adminId, 'delete_failed', { target: id, db: e?.message, stripe_done: did }); return c.json({ error: 'server_error', detail: 'Stripe was cleaned up but the account rows could not be deleted. Disable it instead.' }, 500); }
+  for (const k of keys) { try { await s3.file(k).delete(); } catch {} }
+  await audit(adminId, 'account_deleted_by_admin', { email_hash: sha(u.email.toLowerCase()).slice(0, 12), email: u.email, reason: String(b.reason).slice(0, 300), stripe: did, files: keys.length }); return c.json({ ok: true, stripe: did }); });
 // admin edits a member's details; only filled-in fields are format-checked (admin-created accounts may not have an address yet)
 A.put('/users/:id/profile', async c => { const id = c.req.param('id'), b = await c.req.json().catch(() => ({})), [u] = await q('select * from users where id=$1', [id]); if (!u) return c.json({ error: 'not_found' }, 404);
   const t = (k: string) => String(b[k] ?? '').trim().slice(0, 120), v = { first_name: t('first_name'), last_name: t('last_name'), address: t('address'), city: t('city'), state: t('state').toUpperCase(), zip: t('zip'), phone: t('phone') }, email = t('email').toLowerCase();

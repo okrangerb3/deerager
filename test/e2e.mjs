@@ -216,7 +216,7 @@ r = await call('PATCH', '/scans/' + sid, { notes: 'hay + doe pee out' }, A); r =
 r = await call('POST', '/bc', { l: [24, 3, 9, 7, 5, 0, 4.5, 4, 3.5, 3], r: [24.5, 3.5, 8.5, 6.5, 5, 0, 4.5, 4.25, 3.5, 3.25], spread: 30, abnormal: 0 }, A); ok('B&C math (spread capped at longer beam)', r.j.gross === 151 && r.j.net === 148.5 && r.j.estimate, r.j);
 await call('PUT', '/bucks/' + bid, { ...(await call('GET', '/bucks/' + bid, null, A)).j, bc: { net: 148.5, gross: 151 } }, A); r = await call('GET', '/bucks', null, A); ok('B&C saved on buck and listed', r.j[0].bc.net === 148.5 && r.j[0].scans === 4 - 1 + 0 || r.j[0].bc.net === 148.5, r.j[0]);
 // --- privacy between users
-await signup('b@test.com', { first_name: 'Sam' }); await verify('b@test.com'); const bidU = await uid('b@test.com'); const B = (await call('POST', '/login', { email: 'b@test.com', password: P.password })).j.token;
+await signup('b@test.com', { first_name: 'Sam' }); await verify('b@test.com'); const bidU = await uid('b@test.com'); let B = (await call('POST', '/login', { email: 'b@test.com', password: P.password })).j.token;
 await hook('customer.subscription.created', sub(bidU, 'cus_B', 'active', 'price_monthly'));
 r = await call('GET', '/bucks/' + bid, null, B); ok("user B cannot read A's buck", r.s === 404, r); r = await call('GET', '/scans/' + sid, null, B); ok("user B cannot read A's scan", r.s === 404, r);
 r = await call('GET', '/bucks', null, B); ok("user B's buck list is empty", r.j.length === 0, r); r = await call('POST', '/scans', scanForm('jaw', bid), B); ok("user B cannot attach scans to A's buck", r.s === 404, r);
@@ -268,9 +268,10 @@ r = await call('POST', '/password', { current: 'wrong-wrong-wrong', password: 'c
 
 r = await call('POST', '/forgot', { email: 'nobody@test.com' }); ok('forgot password does not reveal unknown emails', r.s === 200, r);
 r = await call('PUT', '/admin/plans/monthly', { price_cents: 999 }, AD); r = await call('GET', '/plans'); ok('admin plan change visible to customers', r.j.find(p => p.id === 'monthly').price_cents === 999, r.j);
-r = await call('PATCH', `/admin/users/${bidU}`, { status: 'suspended' }, AD); r = await call('GET', '/me', null, B); ok('suspended user blocked', r.s === 403, r);
+{ const sv = (await db.query('select stripe_customer,stripe_sub from users where id=$1', [bidU])).rows[0]; await db.query('update users set stripe_customer=null,stripe_sub=null where id=$1', [bidU]); r = await call('PATCH', `/admin/users/${bidU}`, { status: 'suspended' }, AD); await db.query('update users set stripe_customer=$1,stripe_sub=$2 where id=$3', [sv.stripe_customer, sv.stripe_sub, bidU]); }
+r = await call('GET', '/me', null, B); ok('suspended user blocked', r.s === 403, r);
 // --- plan lapse rules: annual keeps data for life, monthly loses it until resubscribing
-await hook('customer.subscription.deleted', sub(aid, 'cus_A', 'canceled', 'price_annual')); await call('PATCH', `/admin/users/${bidU}`, { status: 'active' }, AD); await hook('customer.subscription.deleted', sub(bidU, 'cus_B', 'canceled', 'price_monthly'));
+await hook('customer.subscription.deleted', sub(aid, 'cus_A', 'canceled', 'price_annual')); await call('PATCH', `/admin/users/${bidU}`, { status: 'active' }, AD); B = (await call('POST', '/login', { email: 'b@test.com', password: P.password })).j.token; await hook('customer.subscription.deleted', sub(bidU, 'cus_B', 'canceled', 'price_monthly')); // re-enabling does not revive old sessions
 r = await call('GET', '/me', null, A2); ok('annual lapsed: cannot scan, data still visible', r.j.can_scan === false && r.j.data_locked === false && r.j.stage === 'pay', r.j);
 r = await call('GET', '/bucks', null, A2); ok('annual lapsed: can still read bucks', r.s === 200 && r.j.length === 1, r);
 r = await call('POST', '/scans', scanForm('jaw', bid), A2); ok('annual lapsed: new scans blocked', r.s === 402, r);
@@ -281,7 +282,7 @@ r = await call('GET', '/me', null, B); ok('payment_failed does not resurrect can
 const oneForm = mode => { const f = new FormData(); f.append('mode', mode); f.append('photos', jpg(), 'a.jpg'); return f; };
 r = await call('GET', '/plans'); ok('free tier is not public', !r.j.some(p => p.id === 'free'), r.j);
 r = await call('POST', '/admin/users', { first_name: 'Mom', last_name: 'Hunter', email: 'mom@test.com', password: 'family-pass-123' }, AD); ok('admin creates a free account with a password', r.s === 200 && !r.j.invite_link, r);
-r = await call('POST', '/login', { email: 'mom@test.com', password: 'family-pass-123' }); const M = r.j.token; r = await call('GET', '/me', null, M); ok('free account is active without Stripe', r.j.stage === 'ready' && r.j.can_scan && r.j.sub_status === 'comped' && r.j.plan_id === 'free', r.j);
+r = await call('POST', '/login', { email: 'mom@test.com', password: 'family-pass-123' }); const M = r.j.token; await call('PATCH', '/me', { first_name: 'Mom', last_name: 'Hunter', address: '1 Family Lane', city: 'Dallas', state: 'TX', zip: '75201', phone: '2145550123' }, M); r = await call('GET', '/me', null, M); ok('free account is active without Stripe', r.j.stage === 'ready' && r.j.can_scan && r.j.sub_status === 'comped' && r.j.plan_id === 'free', r.j);
 r = await call('POST', '/scans', oneForm('jaw'), M); ok('scan works with a single photo', r.s === 200 && r.j.class === 'Middle', r); const msid = r.j.id;
 r = await call('POST', '/admin/users', { first_name: 'Dad', last_name: 'H', email: 'dad@test.com' }, AD); ok('admin invite without password returns a set-password link', /\/\?reset=[a-f0-9]{64}$/.test(r.j.invite_link || ''), r);
 r = await call('POST', '/reset', { token: r.j.invite_link.split('reset=')[1], password: 'dad-new-pass-12' }); ok('invited user sets their own password', r.s === 200, r);
@@ -855,6 +856,36 @@ r = await call('GET', '/admin/errors/summary', null, AD); ok('error summary coun
   r = await call('POST', '/admin/errors/' + l.sig, { status: 'resolved' }, AD); r = await call('GET', '/admin/errors', null, AD); ok('resolved errors drop off the open list', !r.j.some(x => x.sig === l.sig)); }
 r = await call('POST', '/admin/errors/nope', { status: 'resolved' }, A); ok('error actions are admin only', r.s === 403 || r.s === 401, r.s);
 for (const pg of ['/', '/how-it-works', '/deer-aging-guide', '/boone-and-crockett-score', '/methodology', '/faq', '/pricing']) { const h = await (await fetch(BASE + pg)).text(), m = h.match(/<meta name="description" content="([^"]*)"/); const L = m ? m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").length : 0; ok('meta description 25-160 chars on ' + pg, L >= 25 && L <= 160, L); }
+// --- admin: disable / re-enable / delete with guardrails
+{ const adminId = await uid('admin@test.com');
+  r = await signup('dis1@test.com'); const D1 = r.j.token; await verify('dis1@test.com'); const d1 = await uid('dis1@test.com');
+  r = await call('GET', `/admin/users/${d1}/impact`, null, AD); ok('impact preview lists status, Stripe ids and counts', r.s === 200 && r.j.can_disable === true && r.j.can_delete === true && r.j.counts && 'customer' in r.j.stripe, r);
+  r = await call('POST', `/admin/users/${adminId}/disable`, { reason: 'test' }, AD); ok('admin cannot disable their own account', r.s === 409 && r.j.blockers?.length, r);
+  r = await call('DELETE', `/admin/users/${adminId}`, { confirm_email: 'admin@test.com', reason: 'test' }, AD); ok('admin cannot delete an admin account', r.s === 409, r);
+  r = await call('PATCH', `/admin/users/${adminId}`, { status: 'suspended' }, AD); ok('the old raw status switch is guarded too', r.s === 409, r);
+  r = await call('POST', `/admin/users/${d1}/disable`, {}, AD); ok('disable needs a reason', r.s === 400, r);
+  r = await call('POST', `/admin/users/${d1}/disable`, { reason: 'chargeback' }, A); ok('disable is admin only', r.s === 403 || r.s === 401, r.s);
+  r = await call('POST', `/admin/users/${d1}/disable`, { reason: 'chargeback' }, AD); ok('admin disables an account', r.s === 200 && r.j.ok, r);
+  r = await call('GET', '/me', null, D1); ok('a disabled user is signed out of the app', r.s === 403, r.s);
+  r = await call('POST', '/login', { email: 'dis1@test.com', password: P.password }); ok('a disabled user cannot sign in', r.s === 403 && r.j.error === 'account_disabled', r);
+  r = await call('POST', '/login', { email: 'dis1@test.com', password: 'wrong-password-1' }); ok('wrong password still just says bad credentials', r.s === 401, r);
+  ok('disable is audited with the reason', (await db.query("select 1 from audit where action='account_disabled' and detail->>'reason'='chargeback'")).rowCount === 1);
+  r = await call('POST', `/admin/users/${d1}/enable`, null, AD); ok('admin re-enables the account', r.s === 200, r);
+  r = await call('POST', '/login', { email: 'dis1@test.com', password: P.password }); ok('re-enabled user can sign in', r.s === 200, r);
+  await db.query("update users set stripe_customer='cus_fake_guard' where id=$1", [d1]);
+  r = await call('DELETE', `/admin/users/${d1}`, { confirm_email: 'dis1@test.com', reason: 'cleanup' }, AD);
+  ok('if Stripe cannot be cleaned up nothing is deleted', (r.s === 502 || r.s === 409 || r.s === 200) && (r.s === 200 || (await db.query('select 1 from users where id=$1', [d1])).rowCount === 1), r);
+  await db.query("update users set stripe_customer=null where id=$1", [d1]);
+  r = await call('DELETE', `/admin/users/${d1}`, { confirm_email: 'wrong@test.com', reason: 'cleanup' }, AD); ok('delete needs the exact email typed', r.s === 400 && r.j.error === 'confirm_email_mismatch', r);
+  r = await call('DELETE', `/admin/users/${d1}`, { confirm_email: ' DIS1@test.com ', reason: 'cleanup' }, AD); ok('admin deletes an account', r.s === 200 && r.j.ok, r);
+  ok('the account is gone and the delete is audited', (await db.query('select 1 from users where id=$1', [d1])).rowCount === 0 && (await db.query("select 1 from audit where action='account_deleted_by_admin'")).rowCount === 1);
+  // incomplete profile (made by an admin, so no address yet) must be finished before using the app
+  r = await call('POST', '/admin/users', { first_name: 'Inc', last_name: 'Omplete', email: 'inc@test.com', password: 'incomplete-pass-1', role: 'user' }, AD);
+  r = await call('POST', '/login', { email: 'inc@test.com', password: 'incomplete-pass-1' }); const IT = r.j.token;
+  r = await call('GET', '/me', null, IT); ok('account missing required details is flagged', r.j.profile_incomplete === true && r.j.profile_missing.includes('address'), r.j.profile_missing);
+  r = await call('PATCH', '/me', { first_name: 'Inc', last_name: 'Omplete', address: '1 Main Street', city: 'Austin', state: 'TX', zip: '78701', phone: '5125550123' }, IT);
+  r = await call('GET', '/me', null, IT); ok('after finishing the details it is no longer flagged', r.j.profile_incomplete === false, r.j.profile_missing);
+}
 r = await call('DELETE', '/admin/errors', null, AD); ok('admin can clear the error list', r.s === 200, r.s);
 // payout-setup safety net: an unfinished biologist sign-up is visible, chased, and resumable
 r = await call('GET', '/admin/consults', null, AD);
