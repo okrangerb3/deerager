@@ -316,6 +316,8 @@ app.post('/api/signup', async c => { if (limited(c, 'signup', 8)) return c.json(
   let u: any; try { [u] = await q('insert into users(email,pw,first_name,last_name,address,city,state,zip,phone) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *', [em, bcrypt.hashSync(b.password, 12), ...FIELDS.map(f => String(b[f]).trim().slice(0, 120)).map((v, i) => i === 4 ? v.toUpperCase() : v)]); }
   catch (e: any) { if (e?.code === '23505') return c.json({ error: 'email_taken' }, 409); console.error('signup failed:', e?.message); return c.json({ error: 'server_error' }, 500); } // only a real duplicate says "already exists"; anything else is a server problem
   await sendVerify(u).catch((e: any) => console.log('verify email not sent at signup:', e?.message)); return c.json({ token: sign(u) }); });
+app.post('/api/signup/check', async c => { if (limited(c, 'sucheck', 30)) return c.json({ error: 'rate_limited' }, 429); const b = await c.req.json().catch(() => ({})), em = normEmail(b.email); if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return c.json({ taken: false });
+  const [d] = await q('select email_verified_at from users where lower(email)=$1', [em]); return c.json({ taken: !!d, unverified: !!d && !d.email_verified_at }); }); // lets the sign-up form say so on step 1, before they pick a plan
 app.post('/api/login', async c => { if (limited(c, 'login', 12)) return c.json({ error: 'rate_limited' }, 429); const b = await c.req.json();
   const [u] = await q('select * from users where lower(email)=$1', [normEmail(b.email)]);
   if (u?.locked_until && new Date(u.locked_until) > new Date()) return c.json({ error: 'account_locked' }, 423); // PCI DSS 4.0 (8.3.4): lock the account after repeated failed sign-ins

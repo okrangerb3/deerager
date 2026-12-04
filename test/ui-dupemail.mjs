@@ -10,4 +10,8 @@ await p.waitForSelector('#sb'); await p.evaluate(() => suPay()); await p.waitFor
 ok('duplicate email gets a clear message', true); ok('offers Sign in and reset', (await p.textContent('#ae')).includes('Sign in') && (await p.textContent('#ae')).includes('reset link'));
 await p.click('#ae >> text=Email me a reset link'); await p.waitForSelector('#ae >> text=Reset link sent', { timeout: 6000 }); ok('reset link can be requested from the message', true);
 await p.evaluate(() => go('login')); await p.waitForSelector('#em'); ok('sign-in screen is prefilled with the email', (await p.inputValue('#em')).toLowerCase().includes('dupui@test.com'), await p.inputValue('#em'));
+// step 1 catches it before they choose a plan
+await p.evaluate(() => { SU.step = 1; SU.d = {}; S.view = 'signup'; draw(); }); await p.waitForSelector('#sb, #fn');
+for (const [i, v] of [['fn', 'Dup'], ['ln', 'Tester'], ['ad', '1 Main Street'], ['ci', 'Austin'], ['st', 'TX'], ['zp', '78701'], ['ph', '5125550123'], ['em', 'DUPUI@test.com'], ['pw', 'correct-horse-99']]) await p.fill('#' + i, v);
+await p.evaluate(() => suNext()); await p.waitForSelector('#ae >> text=already has a Deer Ager account', { timeout: 8000 }); ok('step 1 stops a duplicate email before plan choice', !(await p.textContent('#app')).includes('Step 2 of 2'));
 ok('no js errors', errs.length === 0, errs); await b.close(); console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);

@@ -258,6 +258,7 @@ r = await call('GET', '/me', null, A); ok('password reset signs out older sessio
 r = await call('GET', '/me', null, A2); ok('the new session works', r.s === 200, r.s);
 ok('password-changed notice emailed', (await db.query("select 1 from email_log where to_addr='a@test.com' and kind='security'")).rowCount >= 1);
 r = await signup('a@test.com'); ok('duplicate email refused with email_taken', r.s === 409 && r.j.error === 'email_taken', r);
+r = await call('POST', '/signup/check', { email: ' A@Test.com ' }); ok('sign-up email check says taken', r.j.taken === true, r); r = await call('POST', '/signup/check', { email: 'fresh-nobody@test.com' }); ok('sign-up email check says free', r.j.taken === false, r);
 r = await signup('  A@TEST.com '); ok('duplicate email refused whatever the capitalisation/spaces', r.s === 409 && r.j.error === 'email_taken', r);
 ok('no second account was created', (await db.query("select count(*)::int n from users where lower(email)='a@test.com'")).rows[0].n === 1);
 r = await call('POST', '/login', { email: '  A@Test.com ', password: 'brand-new-pass-1' }); ok('sign-in ignores capitalisation and spaces', r.s === 200, r);
