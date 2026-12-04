@@ -860,6 +860,8 @@ for (const pg of ['/', '/how-it-works', '/deer-aging-guide', '/boone-and-crocket
 // --- admin: disable / re-enable / delete with guardrails
 { const adminId = await uid('admin@test.com');
   r = await signup('dis1@test.com'); const D1 = r.j.token; await verify('dis1@test.com'); const d1 = await uid('dis1@test.com');
+  r = await call('GET', `/admin/users/${d1}/billing`, null, AD); ok('billing status route works for an account with no subscription', r.s === 200 && r.j.subscription === null && r.j.note, r);
+  r = await call('GET', `/admin/users/${d1}/billing`, null, A); ok('billing status is admin only', r.s === 403 || r.s === 401, r.s);
   r = await call('GET', `/admin/users/${d1}/impact`, null, AD); ok('impact preview lists status, Stripe ids and counts', r.s === 200 && r.j.can_disable === true && r.j.can_delete === true && r.j.counts && 'customer' in r.j.stripe, r);
   r = await call('POST', `/admin/users/${adminId}/disable`, { reason: 'test' }, AD); ok('admin cannot disable their own account', r.s === 409 && r.j.blockers?.length, r);
   r = await call('DELETE', `/admin/users/${adminId}`, { confirm_email: 'admin@test.com', reason: 'test' }, AD); ok('admin cannot delete an admin account', r.s === 409, r);
